@@ -10,8 +10,12 @@
 .const F_SCROLL = 214           // 16 lines of scroller
 .const F_KERNEL = KERNEL2       // the opening's second kernel is no longer needed
 .const F_TEXT   = $3600         // 8 scroller sprites
-.const COPIES   = 27            // register writes between logo and scroller
-.const F_LEFT   = -24           // left end of the scroller
+.const COPIES   = 28            // register writes between logo and scroller
+// The scroller: a letter is 6 font columns wide and starts every 9 columns. Three letters fill
+// the 24 columns of a sprite, and the 3 blank columns after them need no sprite. So the 8 sprites
+// stand 54 pixels apart, and with one always being refilled the text is 378 pixels wide.
+.const PITCH    = 54
+.const F_LEFT   = -2            // the text runs from here to F_LEFT + 7 * PITCH, the right edge
 
 .macro emitByte(b) {
         lda #b
@@ -67,12 +71,6 @@ finaleInit:
         jsr logoSprites
         jsr finaleKernel
 !:
-        ldx #7
-!:      txa
-        ora #F_TEXT / 64
-        sta scrollPtr, x
-        dex
-        bpl !-
         lda #<scrollText
         sta scrollPos
         lda #>scrollText
@@ -80,6 +78,7 @@ finaleInit:
         lda #0
         sta scrollOff
         sta scrollFirst
+        sta letterCol
         jsr nextLetter
         lda #$bd                // the collapse has shortened the stripe painter: undo that
         sta eachLine + NARROW * 18
@@ -129,7 +128,8 @@ finaleTop:
                 lda logoX + i
                 sta $d000 + i * 2
         }
-        lda #1
+        lda #6                  // as blue as the band, until the blank second line of the logo: at the
+                                // right edge the sprites already appear one line early, with old data
         .for (var i = 0; i < 8; i++) sta $d027 + i
         nextIrq(irq1, F_TOP - 3)
         lda zA
@@ -198,6 +198,12 @@ wrapX:  lda posHi
 scroller:
         lda scrollOff           // reveal the next column of the rightmost sprite
         lsr
+        ldy letterCol
+        cpy #6                  // blank columns between the letters
+        bcc !+
+        jmp !skipColumn+
+!:      ldx bitOf + 1, y        // the font leaves its first column empty
+        stx tmp1
         pha
         lsr
         lsr
@@ -226,7 +232,7 @@ scroller:
         sta plotFrom + 2
         ldy #0
 !:      lda letter, y
-        and count
+        and tmp1
         beq !skip+
 plotFrom: lda F_TEXT, x
         ora count
@@ -237,15 +243,20 @@ plotTo: sta F_TEXT, x
         iny
         cpy #8
         bne !-
+!skipColumn:
         lda scrollOff
         clc
         adc #2
         sta scrollOff
-        and #$0f
+        inc letterCol
+        lda letterCol
+        cmp #9
         bne !+
+        lda #0
+        sta letterCol
         jsr nextLetter
         lda scrollOff
-        cmp #48
+        cmp #PITCH
         bne !+
         lda #0                  // the leftmost sprite is out of view: reuse it on the right
         sta scrollOff
@@ -263,10 +274,14 @@ plotTo: sta F_TEXT, x
         lda #>F_LEFT
         sbc #0
         sta posHi
-        lda #8
-        sta count
-        ldx scrollFirst
-!next:  jsr wrapX
+        ldx #0                  // sprite 0 is always on the left, 7 on the right. The VIC fetches
+!next:  txa                     // sprite 0 at X = 360, 7 at 472: in any other order, a sprite at
+        clc                     // the edge would be drawn during its own fetch, and smear
+        adc scrollFirst
+        and #7
+        ora #F_TEXT / 64
+        sta scrollPtr, x
+        jsr wrapX
         sta scrollX, x
         lda scrollMsb
         and notBit, x
@@ -275,15 +290,12 @@ plotTo: sta F_TEXT, x
 !:      sta scrollMsb
         lda posLo
         clc
-        adc #48
+        adc #PITCH
         sta posLo
         bcc !+
         inc posHi
 !:      inx
-        txa
-        and #7
-        tax
-        dec count
+        cpx #8
         bne !next-
         rts
 
@@ -313,7 +325,8 @@ nextLetter:
         lda #>scrollText
         sta scrollPos + 1
         lda (scrollPos), y
-!:      inc scrollPos
+!:      sta tmp
+        inc scrollPos
         bne !+
         inc scrollPos + 1
 !:      ldx #0
@@ -331,7 +344,29 @@ nextLetter:
         sta letter, y
         dey
         bpl !-
+        ldx #0                  // three characters are too wide: draw them narrower
+        lda tmp
+        cmp #52                 // 4
+        beq !narrow+
+        ldx #8
+        cmp #13                 // M
+        beq !narrow+
+        ldx #16
+        cmp #23                 // W
+        beq !narrow+
         rts
+!narrow:
+        ldy #0
+!:      lda narrow, x
+        sta letter, y
+        inx
+        iny
+        cpy #8
+        bne !-
+        rts
+narrow: .byte $0c, $1c, $3c, $6c, $7e, $0c, $0c, $00
+        .byte $42, $66, $7e, $5a, $42, $42, $42, $00
+        .byte $42, $42, $42, $5a, $7e, $66, $42, $00
 
 times64: .fill 8, i * 64
 bitOf:  .fill 8, $80 >> i
@@ -677,6 +712,7 @@ wrapOf:     .byte 8, 0, 0
 .var ramp = List().add(20,3, 21,1, 24,3, 25,1, 26,3, 27,1, 28,3, 29,1, 30,3, 40,14, 41,3, 44,14, 45,3, 48,14, 49,3,
         52,14, 53,3, 54,14, 55,3, 56,14, 57,3, 58,14, 61,3, 62,14)
 .for (var i = 0; i < ramp.size(); i += 2) .eval ll.set(ramp.get(i), ramp.get(i + 1))
+.eval ll.set(1, 1)               // white
 .eval ll.set(5, YROW + 1)
 .eval ll.set(22, YROW + 2)
 .for (var b = 1; b < 4; b++) {
@@ -693,6 +729,7 @@ scrollColors: .byte 14, IDLE, 14, 3, 3, 13, 13, 7, 7, 1, 1, 7, 13, 3, 14, IDLE
         .fill 8, h == 0 ? <(scrollPtr + i) : >(scrollPtr + i)
         .fill 8, h == 0 ? <scrollY : >scrollY
         .byte h == 0 ? <scrollMsb : >scrollMsb, h == 0 ? <allOn : >allOn, h == 0 ? <allOn : >allOn
+        .byte h == 0 ? <black : >black
 }
 .label copySrcLo = * - 2 * COPIES
 .label copySrcHi = * - COPIES
@@ -700,20 +737,24 @@ copyDstLo: .fill 8, i * 2
         .fill 8, <(SCREEN + $3f8 + i)
         .fill 8, 1 + i * 2
         .byte $10, $17, $1d
+        .byte $2e               // sprite 7 is black until the first line of text: at the right edge
+                                // it already appears one line earlier, with old data
 copyDstHi: .fill 8, $d0
         .fill 8, >(SCREEN + $3f8)
-        .fill 11, $d0
+        .fill 12, $d0
 scrollY: .byte F_SCROLL - 1
 allOn:  .byte $ff
+black:  .byte 0
 logoX:  .fill 8, 0
 logoMsb: .byte 0
 scrollX: .fill 8, 0
 scrollPtr: .fill 8, 0
 scrollMsb: .byte 0
 letter: .fill 8, 0
+letterCol: .byte 0             // column of the letter that is being revealed, 0-8
 
 .encoding "screencode_upper"
 scrollText:
-        .text "RETRO HAS EVOLVED ...   THIS IS EVO64, A NEW COMMODORE 64 BUILT FOR THE NEXT 40 YEARS.   "
-        .text "TWO SIDS. CLEAR VIDEO. A ROM FOR EVERY MOOD.   100% 6510 CODE IN A 16K CARTRIDGE.   "
+        .text "RETRO HAS EVOLVED.   THIS IS EVO64, A COMMODORE 64 BUILT FOR THE NEXT 40 YEARS.   "
+        .text "TWO SIDS. CLEAR VIDEO. A ROM FOR EVERY MOOD.   100% 6510 CODE IN 16K.   "
         .byte $ff

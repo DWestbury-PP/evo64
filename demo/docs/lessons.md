@@ -10,6 +10,8 @@ Everything here comes from VICE 3.10. Nothing has been confirmed on real hardwar
 - **Show what the feature does.** One SID plays, then the other, then both. That explains Multi-SID better than text.
 - **Look at the output.** Numbers said the first logo was fine; a picture showed it was blocky. Film the demo, tile the
   frames into one sheet and read it. Zoom in on anything odd.
+- **Check the edges of the picture.** The scroller ended 60 pixels short of the right edge. It was visible in our own
+  frames, but a user found it.
 - **Delete old pictures before making new ones,** and stop when a build fails. Otherwise you will review the previous build.
 - **Be suspicious of a pass.** `check_tune.py` once passed because the player was broken and played almost no notes. It
   now also requires a minimum number of notes.
@@ -37,6 +39,12 @@ Everything here comes from VICE 3.10. Nothing has been confirmed on real hardwar
 - **Eight sprites leave 46 cycles per line** (47 on 65-cycle chips). Opening the border takes 12 of them. An odd cycle is
   absorbed by `inc $d016,x`, which takes 7 cycles instead of 6.
 - **Sprite X positions left of the screen wrap differently:** subtract 8 on 63-cycle lines, nothing on the others.
+- **Sprites at the right edge have two traps.** The VIC fetches sprite 0 at about X = 360 and each next sprite 16 pixels
+  later. A sprite that is being drawn during its own fetch smears, so keep sprite 0 on the left and 7 on the right, and
+  rotate their pointers rather than their positions. Sprites beyond X = 360 also appear one line early, with old data:
+  give them the background colour until their first real line.
+- **Eight expanded sprites are not enough for a full-width scroller,** as one is always being refilled. Wider letter
+  spacing puts the gaps between the sprites into the gaps between the letters, which stretches the text to 378 pixels.
 - **Newer VIC-II chips draw a grey dot at every colour write.** Do the writes beside the picture, and leave out writes
   that change nothing. Known leftover: in the finale the logo's gradient can shift by one line where the logo crosses
   the point at which its colours change.
