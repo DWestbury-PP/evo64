@@ -45,7 +45,8 @@ for frame in range(int(BARS * 4 * 65536 / step)):
     for v in range(3 if mono else 6):
         reg = [0xd400, 0xd407, 0xd40e, 0xd420, 0xd427, 0xd42e][v]
         wave, fixed = mem[reg + 4], mem[sym["mFixed"] + v]
-        if not wave & 1 or wave & 0x88 or fixed > 1: continue
+        steps = mem[sym["mMode"] + v] & 0x80             # chord voices and the scoop into lead notes
+        if not wave & 1 or wave & 0x88 or fixed > 1 and not steps or steps and fixed == 255: continue
         f = (mem[reg] | mem[reg + 1] << 8) * CLOCK / 16777216
         if f < 20: continue
         m = 69 + 12 * math.log2(f / 440)
@@ -56,7 +57,7 @@ for frame in range(int(BARS * 4 * 65536 / step)):
         if n % 12 not in KEY | ({4} if chord == 'C' else set()) - ({3} if chord == 'C' else set()) and not gliding: errors["not in F minor: " + where] += 1
         if v == 0 and n % 12 not in (root, (root + 7) % 12): errors["bass off root and fifth: " + where] += 1
         if v == 3 and row in (0, 8) and n % 12 not in tones and not gliding: notes_off[f"{where} on the beat"] += 1
-        if v in (1, 5) and not (mono and v == 1) and not 25 <= bar < 33 and n % 12 not in tones: errors["not a chord tone: " + where] += 1
+        if (v in (1, 5) and not (mono and v == 1) or steps and fixed and fixed != 12) and not 25 <= bar < 33 and n % 12 not in tones: errors["not a chord tone: " + where] += 1
     for a in now:
         for b in now:
             if a < b and abs(now[a] - now[b]) % 12 in (1, 11): clashes[f"{VOICES[a]} {NAMES[now[a]%12]} against {VOICES[b]} {NAMES[now[b]%12]} over {chord}"] += 1

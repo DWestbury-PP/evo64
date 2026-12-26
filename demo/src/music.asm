@@ -4,61 +4,88 @@
 // tempo is 125 BPM on every machine and picture and sound share one timeline.
 //
 //   SID 1  kick + bass | arpeggio    | drums   complete on its own (mono)
-//   SID 2  lead or pad | kick + bass | echo    only played on a stereo machine
+//   SID 2  lead or chords | kick + bass | echo   only played on a stereo machine
 //
 // Kick and bass play on both chips, which puts them in the middle.
 // Variables beat, frac, voices and mp (pointer) live in the main program.
 
 .const SONG_LOOP = 5            // bar the song returns to
 .const SONG_END  = 37
+.const SOFTNOTE = $d4           // pattern values from here on are soft notes, C3 and up
 .const PREP = 42                // frac within a step (0-63) where the next step is prepared
 
 // ---------------------------------------------------------------- instruments
 .var iTab = List()
 .var iGate = List()
 .var iWidth = List()
-.var iDepth = List()
+.var iSweep = List()
+.var iMode = List()
 .var iAD = List()
 .var iSR = List()
 .var tWave = List()
 .var tPitch = List()
-// table: wave, pitch, wave, pitch.. (pitch 0 = play the note)
-.function instrument(ad, sr, gate, width, depth, table) {
-        .eval iTab.add(tWave.size())
+.const VIBRATO = 1
+.const STEPS   = $80            // the pitch column counts semitones above the note
+// gate: frames until the note is released, 0 = by the pattern
+// width, sweep: pulse width / 256 at the start of every note, and its change per frame
+// table: wave, pitch, wave, pitch.. (pitch 0 = the note, 1 = an octave up, else a fixed frequency)
+// loop: table entry to go back to, or -1 to hold the last one
+.function instrument(ad, sr, gate, width, sweep, mode, table, loop) {
+        .var first = tWave.size()
+        .eval iTab.add(first)
         .for (var i = 0; i < table.size(); i += 2) {
                 .eval tWave.add(table.get(i))
-                .eval tPitch.add(table.get(i + 1))
+                .eval tPitch.add(table.get(i + 1) & $ff)
         }
         .eval tWave.add(0)
-        .eval tPitch.add(0)
+        .eval tPitch.add(loop < 0 ? 0 : first + loop)
         .eval iAD.add(ad)
         .eval iSR.add(sr)
         .eval iGate.add(gate)
         .eval iWidth.add(width)
-        .eval iDepth.add(depth)
+        .eval iSweep.add(sweep)
+        .eval iMode.add(mode)
         .return iAD.size() - 1
 }
+.function drum(ad, sr, table) .return instrument(ad, sr, 0, 6, 0, 0, table, -1)
 .var drums = Hashtable()
 // Every sound opens with one frame of $09 (gate + test bit), which restarts the
 // oscillator. With decay 0 the sustain level sets the loudness of an instrument.
-.eval drums.put("k", instrument($00, $f8, 0, 6, 0, List().add($09,$70, $81,$70, $41,$11, $41,$0b, $11,$07, $11,$05, $11,$04, $11,$04, $10,$03)))
-.eval drums.put("h", instrument($00, $53, 0, 0, 0, List().add($09,$f8, $81,$f8, $80,$f8)))
-.eval drums.put("o", instrument($00, $57, 0, 0, 0, List().add($09,$f0, $81,$f0, $80,$e8)))
-.eval drums.put("c", instrument($00, $98, 0, 0, 0, List().add($09,$50, $81,$58, $81,$2c, $81,$50, $81,$30, $80,$40)))
-.eval drums.put("t", instrument($00, $42, 0, 0, 0, List().add($09,$70, $81,$70, $80,$28)))
-.eval drums.put("z", instrument($0a, $00, 0, 5, 0, List().add($81,$80, $41,$70, $41,$58, $41,$44, $41,$34, $41,$28, $41,$1e, $41,$16, $41,$10, $41,$0b, $41,$07, $41,$04, $41,$02)))
-.eval drums.put("x", instrument($0b, $00, 0, 0, 0, List().add($09,$ff, $81,$ff, $81,$c0, $81,$a0, $81,$90)))
-.var BASS  = instrument($06, $c8, 5, 6, 0, List().add($09,$70, $81,$70, $41,0))
-.eval        instrument($04, $a8, 5, 0, 0, List().add($09,$70, $81,$70, $21,0))   // the same on SID 2
-.var SUB   = instrument($97, $a9, 0, 4, 0, List().add($09,0, $41,0))                 // long notes
-.var ARP   = instrument($00, $98, 5, 5, 0, List().add($09,1, $41,1, $41,1, $41,0, $11,0))
-.var ECHO  = instrument($00, $58, 5, 5, 0, List().add($09,1, $41,1, $11,1, $11,0))
-.var ARP2  = instrument($00, $68, 5, 5, 0, List().add($09,1, $41,1, $11,1, $11,0))   // behind the theme
-.var HARM  = instrument($00, $59, 0, 4, 1, List().add($09,1, $41,1, $41,0))
-.var SOFT  = instrument($28, $69, 0, 7, 1, List().add($09,0, $41,0))
-.var LEAD  = instrument($08, $a9, 0, 6, 1, List().add($09,1, $41,1, $41,1, $41,0))
-.var PAD   = instrument($a0, $6a, 0, 5, 0, List().add($41,0))
-.var DRONE = instrument($c9, $a8, 0, 4, 1, List().add($41,0))
+.eval drums.put("k", drum($00, $f8, List().add($09,$70, $81,$70, $41,$11, $41,$0b, $11,$07, $11,$05, $11,$04, $11,$04, $10,$03)))
+.eval drums.put("h", drum($00, $53, List().add($09,$f8, $81,$f8, $80,$f8)))
+.eval drums.put("o", drum($00, $57, List().add($09,$f0, $81,$f0, $80,$e8)))
+.eval drums.put("c", drum($00, $98, List().add($09,$50, $81,$58, $81,$2c, $81,$50, $81,$30, $80,$40)))
+.eval drums.put("s", drum($00, $46, List().add($09,$50, $81,$48, $81,$2c, $80,$38)))         // ghost clap
+.eval drums.put("a", drum($00, $a8, List().add($09,$50, $81,$50, $11,$1c, $11,$17, $11,$13, $11,$10, $10,$0e)))   // toms
+.eval drums.put("b", drum($00, $a8, List().add($09,$40, $81,$40, $11,$13, $11,$0f, $11,$0c, $11,$0a, $10,$09)))
+.eval drums.put("t", drum($00, $42, List().add($09,$70, $81,$70, $80,$28)))
+.eval drums.put("z", drum($0a, $00, List().add($81,$80, $41,$70, $41,$58, $41,$44, $41,$34, $41,$28, $41,$1e, $41,$16, $41,$10, $41,$0b, $41,$07, $41,$04, $41,$02)))
+.eval drums.put("x", drum($0b, $00, List().add($09,$ff, $81,$ff, $81,$c0, $81,$a0, $81,$90)))
+.var BASS  = instrument($06, $c8, 5, 3, 48, 0, List().add($09,$70, $81,$70, $41,0), -1)
+.eval        instrument($04, $a8, 5, 0, 0, 0, List().add($09,$70, $81,$70, $21,0), -1)       // the same on SID 2
+.var SUB   = instrument($97, $a9, 0, 4, 8, 0, List().add($09,0, $41,0), -1)                 // long notes
+// A melodic instrument is followed by its soft version, for notes written as 'C4
+.var ARP   = instrument($00, $98, 5, 2, 56, 0, List().add($09,1, $41,1, $41,1, $41,0, $11,0), -1)
+.eval        instrument($00, $47, 3, 4, 56, 0, List().add($09,1, $41,1, $41,0, $11,0), -1)
+.var ARP2  = instrument($00, $68, 5, 3, 40, 0, List().add($09,1, $41,1, $11,1, $11,0), -1)   // behind the theme
+.eval        instrument($00, $37, 3, 5, 40, 0, List().add($09,1, $41,1, $11,0), -1)
+.var ECHO  = instrument($00, $58, 5, 5, 24, 0, List().add($09,1, $41,1, $11,1, $11,0), -1)
+.eval        instrument($00, $37, 4, 6, 24, 0, List().add($09,1, $41,1, $11,1, $11,0), -1)
+.var LEAD  = instrument($08, $a9, 0, 3, 20, VIBRATO + STEPS, List().add($09,12, $41,12, $41,-1, $41,0), -1)
+.eval        instrument($00, $58, 5, 6, 16, 0, List().add($09,0, $41,0), -1)
+.var SOFT  = instrument($28, $79, 0, 5, 14, VIBRATO + STEPS, List().add($09,0, $41,-1, $41,0), -1)
+.eval        instrument($00, $47, 5, 7, 8, 0, List().add($09,0, $41,0), -1)
+.var HARM  = instrument($00, $69, 9, 4, 24, VIBRATO, List().add($09,1, $41,1, $41,0), -1)
+.eval        instrument($00, $47, 6, 5, 24, 0, List().add($09,1, $41,0), -1)
+// chords on one voice, one note per frame
+.var STMIN = instrument($00, $89, 5, 3, 48, STEPS, List().add($09,12, $41,12, $41,0, $41,3, $41,7), 2)
+.eval        instrument($00, $47, 4, 5, 48, STEPS, List().add($09,0, $41,0, $41,3, $41,7), 1)
+.var STMAJ = instrument($00, $89, 5, 3, 48, STEPS, List().add($09,12, $41,12, $41,0, $41,4, $41,7), 2)
+.eval        instrument($00, $47, 4, 5, 48, STEPS, List().add($09,0, $41,0, $41,4, $41,7), 1)
+.var CPMIN = instrument($a0, $6a, 0, 4, 10, STEPS, List().add($41,0, $41,3, $41,7, $41,12), 0)
+.var CPMAJ = instrument($a0, $6a, 0, 4, 10, STEPS, List().add($41,0, $41,4, $41,7, $41,12), 0)
+.var PAD   = instrument($a0, $6a, 0, 4, 8, 0, List().add($41,0), -1)
+.var DRONE = instrument($c9, $a8, 0, 4, 6, VIBRATO, List().add($41,0), -1)
 
 // ---------------------------------------------------------------- player
 // A = 0 for a PAL clock, 12 for an NTSC clock
@@ -140,22 +167,11 @@ musicPlay:                      // once per frame
         dex
         jsr trigger
 !go:
-        inc mLfo                // slow triangle for pulse width and vibrato
+        inc mLfo                // slow triangle for filter and vibrato
         lda mLfo
         bpl !+
         eor #$ff
 !:      sta mTri
-        asl
-        asl
-        asl
-        sta mPwLo
-        lda mTri
-        lsr
-        lsr
-        lsr
-        lsr
-        lsr
-        sta mPwHi
         lda mLfo                // vibrato is eight times as fast
         asl
         asl
@@ -171,7 +187,13 @@ musicPlay:                      // once per frame
         dex
 voice:  ldy mTab, x             // step through the wave table
         lda tabWave, y
-        beq !+                  // end: hold the last entry
+        bne gotWave
+        lda tabPitch, y         // end: hold the last entry or loop
+        beq !+
+        sta mTab, x
+        tay
+        lda tabWave, y
+gotWave:
         sta mWave, x
         lda tabPitch, y
         sta mFixed, x
@@ -186,12 +208,30 @@ voice:  ldy mTab, x             // step through the wave table
         lda mWave, x
         and mMask, x
         sta $d404, y
-        lda mPwLo
-        sta $d402, y
-        lda mPwHi
+        lda mPwLo, x            // every note opens its own pulse
         clc
-        adc mWidth, x
+        adc mSweep, x
+        sta mPwLo, x
+        sta $d402, y
+        lda mPwHi, x
+        adc #0
+        sta mPwHi, x
         sta $d403, y
+        lda mMode, x
+        bpl byTable
+        lda mFixed, x           // semitones above the note
+        beq !+
+        clc
+        adc mNote, x
+        tay
+        lda freqHi, y
+        sta mTmp
+        lda freqLo, y
+        ldy sidOffset, x
+        sta $d400, y
+        lda mTmp
+        jmp drumPitch
+byTable:
         lda mFixed, x
         cmp #2
         bcs drumPitch
@@ -206,7 +246,8 @@ voice:  ldy mTab, x             // step through the wave table
 !:      lda mGlide, x
         beq !+
         jsr glide
-!:      lda mDepth, x
+!:      lda mMode, x
+        and #VIBRATO
         beq !still+
         lda mAge, x             // vibrato arrives late, like a player's would
         cmp #18
@@ -375,7 +416,10 @@ prepare:
         lda (mp), y
         sta mNext, x
         beq !+
-        bmi !+
+        bpl restart
+        cmp #SOFTNOTE
+        bcc !+
+restart:
         lda #$fe
         sta mMask, x
         ldy sidOffset, x
@@ -387,11 +431,18 @@ prepare:
         rts
 
 trigger:                        // start the prepared step on voices X to 0
-!next:  lda mNext, x
+!next:  lda #0
+        sta mSoft
+        lda mNext, x
         bne !+
         jmp !skip+
 !:      bpl !+
-        and #$7f                // tied note: only the target pitch changes
+        cmp #SOFTNOTE
+        bcc tied
+        inc mSoft
+        sbc #SOFTNOTE - 36
+        bcs !note+              // always
+tied:   and #$7f                // tied note: only the target pitch changes
         tay
         lda freqLo, y
         sta mToLo, x
@@ -399,10 +450,11 @@ trigger:                        // start the prepared step on voices X to 0
         sta mToHi, x
         lda #1
         sta mGlide, x
-        bne !skip+
+        jmp !skip+
 !:      cmp #1
-        beq !skip+              // note off: prepare has closed the gate
-        cmp #$60
+        bne !+
+        jmp !skip+              // note off: prepare has closed the gate
+!:      cmp #$60
         bcc !note+
         and #$1f
         tay                     // drum: brings its own instrument and pitch
@@ -415,7 +467,8 @@ trigger:                        // start the prepared step on voices X to 0
         ldy mBar
         clc
         adc root, y
-!:      tay
+!:      sta mNote, x
+        tay
         lda freqLo, y
         sta mLo, x
         lda freqHi, y
@@ -424,23 +477,32 @@ trigger:                        // start the prepared step on voices X to 0
         sta mGlide, x
         cpx #1
         bne !+
-        lda #$38
-        sta mPluck
+        lda #$38                // accents open the filter further
+        ldy mSoft
+        beq pluck
+        lda #$14
+pluck:  sta mPluck
 !:      ldy mInst, x
         cpx #4                  // SID 2 has its own version of the bass
-        bne !start+
+        bne !+
         cpy #BASS
-        bne !start+
+        bne !+
+        iny
+!:      lda mSoft
+        beq !start+
         iny
 !start: lda insTab, y
         sta mTab, x
         lda insGate, y
         sta mGate, x
         lda insWidth, y
-        sta mWidth, x
-        lda insDepth, y
-        sta mDepth, x
+        sta mPwHi, x
+        lda insSweep, y
+        sta mSweep, x
+        lda insMode, y
+        sta mMode, x
         lda #0
+        sta mPwLo, x
         sta mAge, x
         lda #$ff
         sta mMask, x
@@ -466,14 +528,15 @@ topHi:  .fill 12, >pitch(72 + i, 985248)
 insTab:   .fill iTab.size(), iTab.get(i)
 insGate:  .fill iGate.size(), iGate.get(i)
 insWidth: .fill iWidth.size(), iWidth.get(i)
-insDepth: .fill iDepth.size(), iDepth.get(i)
+insSweep: .fill iSweep.size(), iSweep.get(i)
+insMode:  .fill iMode.size(), iMode.get(i)
 insAD:    .fill iAD.size(), iAD.get(i)
 insSR:    .fill iSR.size(), iSR.get(i)
 tabWave:  .fill tWave.size(), tWave.get(i)
 tabPitch: .fill tPitch.size(), tPitch.get(i)
 
 // ---------------------------------------------------------------- patterns
-// one bar of 16 steps:  C4 = note   ~C4 = glide to   . = hold   - = off   letter = drum
+// one bar of 16 steps:  C4 = note   'C4 = soft note   ~C4 = glide to   . = hold   - = off   letter = drum
 .var noteOf = Hashtable()
 .var names = List().add("C","C#","D","D#","E","F","F#","G","G#","A","A#","B")
 .for (var o = 0; o < 7; o++) .for (var s = 0; s < 12; s++) .eval noteOf.put(names.get(s) + o, o * 12 + s)
@@ -482,6 +545,7 @@ tabPitch: .fill tPitch.size(), tPitch.get(i)
         .if (t == "-") .return 1
         .if (drums.containsKey(t)) .return $60 + drums.get(t)
         .if (t.charAt(0) == '~') .return $80 + noteOf.get(t.substring(1, t.size()))
+        .if (t.charAt(0) == @"'".charAt(0)) .return SOFTNOTE - 36 + noteOf.get(t.substring(1, t.size()))
         .return noteOf.get(t)
 }
 .function words(text) {
@@ -505,12 +569,19 @@ tabPitch: .fill tPitch.size(), tPitch.get(i)
         .eval patIns.add(ins)
         .return pats.size() - 1
 }
-// three chord tones rolling against four beats, and an echo two steps later
-.function arp(ins, chord, delay) {
+// Chord tones rolling in threes against four beats. shape: X = accent, x = soft, - = off, . = hold
+.function arp(ins, chord, shape, delay) {
         .var s = ""
-        .for (var i = 0; i < 16; i++) .eval s = s + (i > 0 ? " " : "") + chord.get(mod(mod(i + 16 - delay, 16), 3))
+        .for (var i = 0; i < 16; i++) {
+                .var k = mod(i + 16 - delay, 16)
+                .var c = shape.charAt(k)
+                .var n = chord.get(mod(k, 3))
+                .eval s = s + (i > 0 ? " " : "") + (c == 'X' ? n : c == 'x' ? "'" + n : c)
+        }
         .return pattern(ins, s)
 }
+// a chord stab, pushing against the beat
+.function stab(ins, note) .return pattern(ins, ". . " + note + " - . . " + note + " - . '" + note + " . . " + note + " . '" + note + " -")
 .var FM = List().add("F4","C5","G#4")
 .var DB = List().add("F4","C5","G#4")           // with the bass on C#: C# major 7
 .var AB = List().add("D#4","C5","G#4")
@@ -521,7 +592,7 @@ tabPitch: .fill tPitch.size(), tPitch.get(i)
 .var __ = pattern(0, ". . . . . . . . . . . . . . . .")
 // SID 1: kick and bass (written in F, moved to the chord by the root table)
 .var KB = pattern(BASS, "k . F1 F1 k . F1 F2 k . F1 F1 k . F2 F1")
-.var KF = pattern(BASS, "k . F1 F1 k . F1 F2 k . F1 F1 F1 F2 F1 F2")
+.var KF = pattern(BASS, "k . F1 F1 k . F2 F1 k F1 . F1 k . C2 F2")
 .var K4 = pattern(BASS, "k . . . k . . . k . . . k . . .")
 .var K8 = pattern(BASS, "k . . . k . . . k . . . k . k .")
 .var BR = pattern(BASS, "- . . . . . . . . . . . . . . .")
@@ -529,12 +600,12 @@ tabPitch: .fill tPitch.size(), tPitch.get(i)
 // SID 1: drums
 .var TY = pattern(0, ". t t t t t t t t t t t t t t t")
 .var H1 = pattern(0, "h . o . h . o . h . o . h . o h")
-.var H2 = pattern(0, "h . o h c . o . h h o h c . o h")
-.var HF = pattern(0, "h . o h c . o . h h o h c c h c")
-.var BD = pattern(0, "c . . . c . . . c . c . c c c c")
+.var H2 = pattern(0, "h . o h c . o s h h o h c . o h")
+.var HF = pattern(0, "h . o h c . o s h h o a a b c s")
+.var BD = pattern(0, "c . . s c . . s c . s c a a b b")
 .var HO = pattern(0, "x . . . . . o . . . o . . . o .")
 .var CR = pattern(0, "- . . . . . . . x . . . . . c c")
-.var X2 = pattern(0, "x . o h c . o . h h o h c . o h")
+.var X2 = pattern(0, "x . o h c . o s h h o h c . o h")
 .var KW = pattern(BASS, "k . F1 F1 k . C2 F1 k . F1 F2 k . C2 F1")
 .var LB = pattern(SUB, "F1 . . . . . . . . . . . . . . .")
 .var CQ = pattern(0, "c . . . c . . . c . . . c . . .")
@@ -544,47 +615,50 @@ tabPitch: .fill tPitch.size(), tPitch.get(i)
 .var B = List()
 .var E = List()
 .for (var i = 0; i < 6; i++) {
-        .eval A.add(arp(ARP, chords.get(i), 0))
-        .eval B.add(arp(ARP2, chords.get(i), 0))
-        .eval E.add(arp(ECHO, chords.get(i), 2))
+        .eval A.add(arp(ARP, chords.get(i), "XxxXxxXxXxxXxxXx", 0))
+        .eval B.add(arp(ARP2, chords.get(i), "..X.xX.x..X.xX.x", 0))    // in the gaps of the theme
+        .eval E.add(arp(ECHO, chords.get(i), "X..X..X.X..x..x.", 3))    // a dotted eighth behind
 }
 .var D1 = pattern(DRONE, "F1 . . . . . . . . . . . . . . .")
 .var D2 = pattern(DRONE, ". . . . . . . . ~C2 . . . . . . .")
 .var BU = pattern(ARP, "- . . . . . . . C4 F4 G4 G#4 C5 F5 G5 C6")
-// SID 2: pad
-.var P1 = pattern(PAD, "G#3 . . . . . . . . . . . . . . .")
-.var P2 = pattern(PAD, "F3 . . . . . . . . . . . . . . .")
-.var P3 = pattern(PAD, "G3 . . . . . . . . . . . . . . .")
-.var P4 = pattern(PAD, "C4 . . . . . . . . . . . . . . .")
-.var P5 = pattern(PAD, "A#3 . . . . . . . . . . . . . . .")
-.var P6 = pattern(PAD, "E3 . . . . . . . . . . . . . . .")
+// SID 2: stabs and chord pads
+.var P1 = stab(STMIN, "F4")
+.var P2 = stab(STMAJ, "C#4")
+.var P3 = stab(STMAJ, "D#4")
+.var P6 = stab(STMAJ, "C4")
+.var C1 = pattern(CPMIN, "F3 . . . . . . . . . . . . . . .")
+.var C2_ = pattern(CPMAJ, "C#3 . . . . . . . . . . . . . . .")
+.var C3_ = pattern(CPMAJ, "D#3 . . . . . . . . . . . . . . .")
+.var C6_ = pattern(CPMAJ, "C3 . . . . . . . . . . . . . . .")
 .var PO = pattern(PAD, "- . . . . . . . C4 . . . . . . .")
 .var L0 = pattern(LEAD, "- . . . . . . . F3 . ~C5 . . . . .")
-// The theme: call, answer, call, climb. Every bar opens with the same 3-3-2 figure
+// The theme: call, answer, call, and a line that leaves room for the second voice.
+// It breathes: notes are cut short, long ones sing, and it echoes itself in the gaps
 .function theme(ins) {
         .var t = List()
-        .eval t.add(pattern(ins, "C5 . . G#4 . . C5 . D#5 . . C#5 . . C5 ."))
-        .eval t.add(pattern(ins, "C5 . . G#4 . . C5 . F5 . . D#5 . . C5 ."))
-        .eval t.add(pattern(ins, "C5 . . G#4 . . C5 . D#5 . . C#5 . . C5 ."))
-        .eval t.add(pattern(ins, "A#4 . . G4 . . A#4 . C5 . . A#4 . . G4 ."))
-        .eval t.add(pattern(ins, "C5 . . G#4 . . C5 . G#5 . . F5 . . D#5 ."))
-        .eval t.add(pattern(ins, "C#5 . . A#4 . . C#5 . F5 . . D#5 . . C#5 ."))
-        .eval t.add(pattern(ins, "C5 . . G4 . . C5 . E5 . . . . . ~G5 ."))
+        .eval t.add(pattern(ins, "C5 . - G#4 . - C5 - D#5 . . ~C#5 . ~C5 . -"))
+        .eval t.add(pattern(ins, "C5 . - G#4 . - C5 - F5 . . ~D#5 . . . -"))
+        .eval t.add(pattern(ins, "C5 . - G#4 . - C5 - D#5 . . ~C#5 . ~C5 . -"))
+        .eval t.add(pattern(ins, "A#4 . . G4 . . . - 'A#4 - . 'G4 - D#4 F4 G4"))
+        .eval t.add(pattern(ins, "C5 . - G#4 . - C5 - G#5 . . . ~F5 . D#5 -"))
+        .eval t.add(pattern(ins, "C#5 . - A#4 . - C#5 - F5 . . ~D#5 . ~C#5 . -"))
+        .eval t.add(pattern(ins, "C5 . - G4 . - C5 - E5 . . . . . ~G5 ."))
         .return t
 }
 .var T = theme(LEAD)
 .var S = theme(SOFT)
 // second voice below the theme
-.var H1_ = pattern(HARM, "G#4 . . F4 . . G#4 . C5 . . A#4 . . G#4 .")
-.var H2_ = pattern(HARM, "G#4 . . F4 . . G#4 . C#5 . . C5 . . G#4 .")
-.var H4_ = pattern(HARM, "G4 . . D#4 . . G4 . G#4 . . G4 . . D#4 .")
-.var H6_ = pattern(HARM, "G#4 . . F4 . . G#4 . F5 . . C#5 . . C5 .")
-.var H7_ = pattern(HARM, "A#4 . . F4 . . A#4 . C#5 . . C5 . . A#4 .")
+.var H1_ = pattern(HARM, "G#4 . . F4 . . G#4 . C5 . . A#4 . G#4 . .")
+.var H2_ = pattern(HARM, "G#4 . . F4 . . G#4 . C#5 . . C5 . . 'G#4 .")
+.var H3_ = pattern(HARM, "G#4 . . D#4 . . G#4 . C5 . . A#4 . G#4 . .")
+.var H4_ = pattern(HARM, "G4 . . D#4 . . . . G4 . A#4 . D#5 . A#4 .")       // answers in the gap
+.var H6_ = pattern(HARM, "G#4 . . F4 . . G#4 . F5 . . . C#5 . C5 .")
+.var H7_ = pattern(HARM, "A#4 . . F4 . . A#4 . C#5 . . C5 . A#4 . .")
 .var H8_ = pattern(HARM, "G4 . . E4 . . G4 . C5 . . . . . E5 .")
-.var H3_ = pattern(HARM, "G#4 . . D#4 . . G#4 . C5 . . A#4 . . G#4 .")
 // the call alone, for the breakdown
-.var Q1 = pattern(SOFT, "C5 . . G#4 . . C5 . D#5 . . . . . . .")
-.var Q2 = pattern(SOFT, "A#4 . . G4 . . A#4 . D#5 . . . . . . .")
+.var Q1 = pattern(SOFT, "C5 . . G#4 . . C5 . D#5 . . . - . 'D#5 -")
+.var Q2 = pattern(SOFT, "A#4 . . G4 . . A#4 . D#5 . . . - . 'D#5 -")
 
 .for (var p = 0; p < pats.size(); p++) {
         pat: .byte patIns.get(p)
@@ -621,21 +695,21 @@ order3: .byte __, TY, __, __, CR
         .byte X2, H2, H2, HF, H2, H2, H2, HF
         .byte X2, H1, H1, HF
 order4: .byte __, __, __, __, L0
-        .byte P1, __, P2, P3,  P1, __, P2, P3
+        .byte P1, P1, P2, P3,  P1, P1, P2, P3
         .byte s(0), s(1), s(2), s(3), s(0), s(4), s(5), s(6)
         .byte Q1, Q2, Q1, s(6)
         .byte t(0), t(1), t(2), t(3), t(0), t(4), t(5), t(6)
-        .byte P1, __, P2, P6
+        .byte P1, P1, P2, P6
 order5: .byte __, __, D1, D2, PO
         .byte KB, KW, KB, KF,  KB, KW, KB, KF
         .byte KB, KW, KB, KW, KB, KW, KB, KF
-        .byte P2, P3, P1, P6
+        .byte e(1), e(3), e(0), e(5)
         .byte KB, KW, KB, KW, KB, KW, KB, KF
         .byte KB, KW, KB, KF
 order6: .byte __, __, __, __, __
         .byte __, __, __, __,  e(0), e(0), e(1), e(3)
         .byte e(0), e(1), e(2), e(3), e(0), e(1), e(4), e(5)
-        .byte e(1), e(3), e(0), e(5)
+        .byte C2_, C3_, C1, C6_
         .byte H1_, H2_, H3_, H4_, H1_, H6_, H7_, H8_
         .byte e(0), e(0), e(1), e(5)
 // voice 2 on a mono machine
@@ -684,8 +758,7 @@ mTmp2:  .byte 0
 mLfo:   .byte 0
 mTri:   .byte 0
 mVib:   .byte 0
-mPwLo:  .byte 0
-mPwHi:  .byte 0
+mSoft:  .byte 0
 mPluck: .byte 0
 mCut1:  .word 0
 mCut2:  .word 0
@@ -696,8 +769,11 @@ mWave:  .fill 6, 0
 mFixed: .fill 6, 0
 mGate:  .fill 6, 0
 mMask:  .fill 6, 0
-mWidth: .fill 6, 0
-mDepth: .fill 6, 0
+mPwLo:  .fill 6, 0
+mPwHi:  .fill 6, 0
+mSweep: .fill 6, 0
+mMode:  .fill 6, 0
+mNote:  .fill 6, 0
 mAge:   .fill 6, 0
 mGlide: .fill 6, 0
 mLo:    .fill 6, 0

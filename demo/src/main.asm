@@ -11,7 +11,8 @@
 .const FIRST   = 40             // first raster line the kernel controls
 .const LINES   = 212
 .const CENTER  = 98             // table index of the line everything grows from
-.const REACH   = 66             // how far the stripes can travel from CENTER
+.const REACH   = 68             // how far the stripes can travel from CENTER
+.const EDGE    = 25             // height of the stripes
 .const BAND_MIN = 34             // smallest blue band while the stripes bounce
 .const WOBBLE_TOP = 56          // raster lines around the boot text
 .const WOBBLE_END = 112
@@ -334,7 +335,7 @@ handover:
         sta typed               // white characters cannot show on it
         ldx #0
         jsr clearScreen
-        ldx #<-20
+        ldx #<-EDGE
         jsr drawStripes
         lda #>KERNEL2
         sta nextKernel + 1
@@ -463,6 +464,9 @@ openZone:
         sbc #0
         sta zoneBackHi + 1
         inc zoneOn
+        lda #0                  // the burst is over: no more white rim
+        sta stripeProfile + 64 + EDGE
+        sta stripeProfile + 65 + EDGE
         ldx #23                 // until now the logo was plain white
 !:      .for (var r = 4; r < 8; r++) {
                 lda logoColors + r*24, x
@@ -490,8 +494,10 @@ leave:  jmp zoneStart
 }
 .macro spriteColors(half) {
         .for (var i = 0; i < 8; i++) {
-                lda tint + half + i
-                sta $d027 + i
+                .if (half + i != 14) {          // sprite 6 is the shadow there
+                        lda tint + half + i
+                        sta $d027 + i
+                }
         }
 }
 .macro nextIrq(handler, raster) {
@@ -510,10 +516,10 @@ spritesTop:
         rts
 
 // Paint the stripes mirrored around CENTER. X = height of the blue band, negative while hidden
-.const NARROW = 44              // steps to draw while the band is under NARROW - 23
+.const NARROW = 49              // steps to draw while the band is under NARROW - 28
 drawStripes:
         lda #$bd                // lda abs, x: draw everything
-        cpx #NARROW - 23
+        cpx #NARROW - 28
         bcc !+
         cpx #$80
         bcc !all+
@@ -568,6 +574,13 @@ zoneStart:
         jmp leaveIrq
 mux1:   sta zA
         stx zX
+        lda #225                // sprite 6 becomes the shadow of the 64: behind the
+        sta $d00c               // characters, twice as wide, black
+        lda #$40
+        sta $d01b
+        sta $d01d
+        lda #0
+        sta $d02d
         spriteBlock(1)
         spriteRow(1)
         nextIrq(mux2, LOGOTOP + 32)
@@ -577,10 +590,19 @@ mux2:   sta zA
         spriteBlock(2)
         spriteColors(8)
         spriteRow(2)
-        nextIrq(mux3, LOGOTOP + 48)
+        nextIrq(mux3, LOGOTOP + 47)     // early, to put sprite 6 back in time
         jmp muxDone
 mux3:   sta zA
         stx zX
+        lda #SPRITES / 64 + 3 * 8 + 6
+        sta SCREEN + $3f8 + 6
+        lda #232
+        sta $d00c
+        lda #0
+        sta $d01b
+        sta $d01d
+        lda tint + 14
+        sta $d02d
         spriteBlock(3)
 zoneBack: lda #0
         sta kernel + 1
@@ -1069,20 +1091,21 @@ models:     .text "85806581 SID"
 
 sine:       .fill 256, round(15.5 + 15.5 * sin(toRadians(i * 360 * 3 / 256)) * (0.65 + 0.35 * sin(toRadians(i * 360 * 5 / 256))))
 collapseTo: .fill 64, 2 + round((LINES - CENTER - 2) * pow(max(0, 1 - i / 48), 2.2))
-burstTo:    .fill 128, min(43, round(-16 + 55 * (1 - pow(1 - i / 127, 3) * cos(i / 127 * PI * 1.5))))
+burstTo:    .fill 128, min(43, round(-EDGE + 4 + (35 + EDGE) * (1 - pow(1 - i / 127, 3) * cos(i / 127 * PI * 1.5))))
 bounce:     .fill 64, 37 + round(6 * pow(1 - i / 63, 3) * sin(min(1, i / 6) * PI / 2))
 
-// distance from the leading edge -> colour: blue inside, badge stripes, white rim
+// distance from the leading edge -> colour: blue inside, the five bars of the
+// Retrospective logo with black between them, and a white rim that leads the burst
 .function profile(d) {
         .if (d < 0) .return 6
-        .if (d < 20) .return List().add(6, 5, 7, 8, 2).get(floor(d / 4))
-        .if (d < 22) .return 1
+        .if (d < EDGE) .return mod(d, 5) < 2 ? 0 : List().add(14, 3, 7, 8, 2).get(floor(d / 5))
+        .if (d < EDGE + 2) .return 1
         .return 0
 }
 .align $100
 stripeProfile: .fill 64 + REACH + 32, profile(i - 64)
 .align $100
-modeProfile:   .fill 64 + REACH + 32, (i - 64) < 22 ? SHOW11 : HIDE11
+modeProfile:   .fill 64 + REACH + 32, (i - 64) < EDGE + 2 ? SHOW11 : HIDE11
 
 spriteX:      .fill 8, <(24 + 8*8 + i*24)
 tint:         .fill 16, i < 8 ? 3 : 14

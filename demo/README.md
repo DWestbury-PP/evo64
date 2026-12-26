@@ -40,11 +40,11 @@ border, background and one mode register. Spare cycles copy the next frame's val
 `src/music.asm` is the music player and the tune, with patterns written as text. It follows the same beat clock
 as the pictures, so the tempo is 125 BPM on PAL and NTSC. SID 1 is a complete arrangement for mono machines, where
 it also plays the theme;
-SID 2 adds the lead, pad and echo, and doubles kick and bass, when a stereo pair is detected.
+SID 2 adds the lead, chords and echo, and doubles kick and bass, when a stereo pair is detected.
 
 `tools/pack.py` compresses the program and `src/cart.asm` unpacks it.
 
 `src/logo.txt` is the logo as editable pixel art, with the symbols explained in `tools/mklogo.py`. The letters are
 characters; 32 multiplexed hires sprites on top add the edge smoothing, the line dithering that blends white, cyan
-and light blue, and the bevel. While they show, the raster code skips the lines around the logo. It was drawn from the EVO64 brand fonts (Conthrax and
+and light blue, the bevel, and the drop shadow of the 64. While they show, the raster code skips the lines around the logo. It was drawn from the EVO64 brand fonts (Conthrax and
 MicrogrammaD). The fonts are licensed separately, so they are not included and are not needed to build.
