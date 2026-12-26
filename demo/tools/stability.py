@@ -9,7 +9,7 @@ FRAME = {"c64c": 19656, "c64": 19656, "drean": 20280, "ntsc": 17095, "oldntsc": 
 model = sys.argv[1]; addr = (sys.argv[2] if len(sys.argv) > 2 else "4000").zfill(4); n = int(sys.argv[3]) if len(sys.argv) > 3 else 150
 wait = float(os.environ.get("WAIT", 2 if addr == "4000" else 13))
 with open(os.devnull, "w") as log:
-    v = Vice(["-model", model, "-cart16", os.environ.get("CART") or f"{HERE}/build/evo64-demo.bin"], log)
+    v = Vice(["-model", model, "-sidextra", "1", "-sid2address", "0xD420", "-cart16", os.environ.get("CART") or f"{HERE}/build/evo64-demo.bin"], log)
     time.sleep(wait)
     v.cmd("r", f"break exec {addr}")
     pos, clocks = collections.Counter(), []

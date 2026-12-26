@@ -27,6 +27,8 @@ def call(name, a=0):
     return cpu.processorCycles - t
 
 BARS = sym["orderLo"] - sym["root"]
+LOOP = int(re.search(r"SONG_LOOP *= *(\d+)", open(f"{HERE}/src/music.asm").read())[1])
+LIFT = int(re.search(r"LIFT *= *(\d+)", open(f"{HERE}/src/music.asm").read())[1])
 mono = "--mono" in sys.argv
 mem[sym["voices"]] = 3 if mono else 6
 call("musicInit")
@@ -51,17 +53,20 @@ for frame in range(int(BARS * 4 * 65536 / step)):
         if f < 20: continue
         m = 69 + 12 * math.log2(f / 440)
         n = round(m); now[v] = n; notes[v] += 1
+        if LIFT <= bar < LOOP: n -= 2; m -= 2                 # checked in the original key
         where = f"{VOICES[v]} {NAMES[n % 12]}{n // 12 - 1} over {chord}"
         gliding = mem[sym["mGlide"] + v]
         if abs(m - n) > .12 and not gliding: errors["out of tune: " + where] += 1
         if n % 12 not in KEY | ({4} if chord == 'C' else set()) - ({3} if chord == 'C' else set()) and not gliding: errors["not in F minor: " + where] += 1
         if v == 0 and n % 12 not in (root, (root + 7) % 12): errors["bass off root and fifth: " + where] += 1
         if v == 3 and row in (0, 8) and n % 12 not in tones and not gliding: notes_off[f"{where} on the beat"] += 1
-        if (v in (1, 5) and not (mono and v == 1) or steps and fixed and fixed != 12) and not 25 <= bar < 33 and n % 12 not in tones: errors["not a chord tone: " + where] += 1
+        if (v in (1, 5) and not (mono and v == 1) or steps and fixed and fixed != 12) and not (25 <= bar < 29 or 45 <= bar < 61) and n % 12 not in tones: errors["not a chord tone: " + where] += 1
     for a in now:
         for b in now:
             if a < b and abs(now[a] - now[b]) % 12 in (1, 11): clashes[f"{VOICES[a]} {NAMES[now[a]%12]} against {VOICES[b]} {NAMES[now[b]%12]} over {chord}"] += 1
     listing.setdefault((bar, row), " ".join(f"{VOICES[v]}:{NAMES[n%12]}{n//12-1}" for v, n in now.items()))
+for v in ("bass", "arp") if mono else ("bass", "arp", "lead", "bass 2", "echo"):  # silence is not correct either
+    if notes[VOICES.index(v)] < 8 * BARS: errors[f"{v} hardly plays"] = notes[VOICES.index(v)]
 if "--list" in sys.argv:
     for k, t in listing.items(): print("bar %2d step %2d  %s" % (*k, t))
 print("frames checked per voice:", {VOICES[v]: n for v, n in sorted(notes.items())}, "| slowest call", worst, "cycles")

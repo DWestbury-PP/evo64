@@ -9,8 +9,9 @@
 // Kick and bass play on both chips, which puts them in the middle.
 // Variables beat, frac, voices and mp (pointer) live in the main program.
 
-.const SONG_LOOP = 5            // bar the song returns to
-.const SONG_END  = 37
+.const SONG_LOOP = 61           // bar the song returns to: the menu
+.const SONG_END  = 77
+.const LIFT      = 53           // the last 8 bars of the finale are two semitones higher
 .const SOFTNOTE = $d4           // pattern values from here on are soft notes, C3 and up
 .const PREP = 42                // frac within a step (0-63) where the next step is prepared
 
@@ -362,11 +363,24 @@ sweep:                          // filter automation, once per step
         sta mCut1 + 1
         lda cut2, x
         sta mCut2 + 1
-        lda voices
-        cmp #6
+        cpx #SONG_LOOP          // from there on the menu decides
+        bcs !+
+        lda soloBar, x
+        sta solo
+!:      ldy voices
+        cpy #6
         bne !+
+        lda #$1f
+        ldy solo
+        cpy #2
+        bne !one+
+        lda #$10
+!one:   sta $d418
         lda vol2, x
-        sta $d438
+        cpy #1
+        bne !two+
+        lda #$10
+!two:   sta $d438
 !:      lda mCut1
         clc
         adc cut1Lo, x
@@ -443,7 +457,13 @@ trigger:                        // start the prepared step on voices X to 0
         sbc #SOFTNOTE - 36
         bcs !note+              // always
 tied:   and #$7f                // tied note: only the target pitch changes
-        tay
+        ldy mBar
+        cpy #SONG_LOOP
+        bcs tiedAt
+        cpy #LIFT
+        bcc tiedAt
+        adc #1
+tiedAt: tay
         lda freqLo, y
         sta mToLo, x
         lda freqHi, y
@@ -467,6 +487,12 @@ tied:   and #$7f                // tied note: only the target pitch changes
         ldy mBar
         clc
         adc root, y
+!:      ldy mBar                // the finale lifts the key
+        cpy #SONG_LOOP
+        bcs !+
+        cpy #LIFT
+        bcc !+
+        adc #1                  // carry is set: two semitones
 !:      sta mNote, x
         tay
         lda freqLo, y
@@ -504,6 +530,8 @@ pluck:  sta mPluck
         lda #0
         sta mPwLo, x
         sta mAge, x
+        lda #127                // for the voice display
+        sta mHit, x
         lda #$ff
         sta mMask, x
         lda insAD, y
@@ -669,73 +697,106 @@ patLo:  .fill pats.size(), <(patData + i * 17)
 patHi:  .fill pats.size(), >(patData + i * 17)
 
 // ---------------------------------------------------------------- song, one entry per bar
-// bars 0-4 follow the opening: cursor, typing, wobble x2, collapse and burst. Then:
-//   5  groove     9  arpeggio     13  theme, softly     21  breakdown     25  theme, full     33  out
+// bars 0-4 follow the opening: cursor, typing, wobble x2, collapse and burst. Then, with the
+// scenes of the show:  5 logo   13 ClearVideo64   21 Multi-SID   29 Multi-ROM   37 tubes
+//                     45 finale   53 finale, higher   61 menu, repeated from here
 .function a(i) .return A.get(i)
 .function b(i) .return B.get(i)
 .function e(i) .return E.get(i)
 .function t(i) .return T.get(i)
 .function s(i) .return S.get(i)
 order1: .byte __, __, K4, K8, OFF
-        .byte KB, KW, KB, KF,  KB, KW, KB, KF
+        .byte KB, KW, KB, KF, KB, KW, KB, KF
         .byte KB, KW, KB, KW, KB, KW, KB, KF
-        .byte LB, LB, LB, LB
         .byte KB, KW, KB, KW, KB, KW, KB, KF
-        .byte KB, KW, KB, KF
+        .byte KB, KW, KB, KF, KB, KW, KB, KF
+        .byte LB, LB, LB, LB, LB, LB, LB, LB
+        .byte KB, KW, KB, KW, KB, KW, KB, KF
+        .byte KB, KW, KB, KW, KB, KW, KB, KF
+        .byte KB, KW, KB, KF, KB, KW, KB, KF
+        .byte KB, KW, KB, KW, KB, KW, KB, KF
 order2: .byte __, __, D1, D2, BU
-        .byte __, __, __, __,  a(0), a(0), a(1), a(3)
+        .byte __, __, __, __, a(0), a(0), a(1), a(3)
         .byte b(0), b(1), b(2), b(3), b(0), b(1), b(4), b(5)
-        .byte b(1), b(3), a(0), a(5)
+        .byte a(0), a(1), b(2), b(3), b(0), b(1), b(4), b(5)
+        .byte a(0), a(0), a(1), a(3), a(0), a(0), a(1), a(5)
+        .byte b(1), b(3), b(0), b(0), b(1), b(3), a(0), a(5)
         .byte b(0), b(1), b(2), b(3), b(0), b(1), b(4), b(5)
-        .byte a(0), a(0), a(1), a(5)
+        .byte b(0), b(1), b(2), b(3), b(0), b(1), b(4), b(5)
+        .byte __, __, __, __, a(0), a(0), a(1), a(3)
+        .byte b(0), b(1), b(2), b(3), b(0), b(1), b(4), b(5)
 order3: .byte __, TY, __, __, CR
-        .byte X2, H1, H1, H1,  H2, H2, H2, HF
+        .byte X2, H1, H1, H1, H2, H2, H2, HF
         .byte X2, H2, H2, H2, H2, H2, H2, HF
-        .byte HO, __, CQ, BD
+        .byte X2, HF, H2, HF, X2, H2, H2, HF
         .byte X2, H2, H2, HF, H2, H2, H2, HF
-        .byte X2, H1, H1, HF
+        .byte HO, __, __, __, HO, CQ, CQ, BD
+        .byte X2, H2, H2, HF, H2, H2, H2, HF
+        .byte X2, H2, H2, HF, H2, H2, H2, HF
+        .byte X2, H1, H1, H1, H2, H2, H2, HF
+        .byte X2, H2, H2, H2, H2, H2, H2, HF
 order4: .byte __, __, __, __, L0
-        .byte P1, P1, P2, P3,  P1, P1, P2, P3
+        .byte P1, P1, P2, P3, P1, P1, P2, P3
         .byte s(0), s(1), s(2), s(3), s(0), s(4), s(5), s(6)
-        .byte Q1, Q2, Q1, s(6)
         .byte t(0), t(1), t(2), t(3), t(0), t(4), t(5), t(6)
-        .byte P1, P1, P2, P6
+        .byte P1, P1, P2, P3, P1, P1, P2, P6
+        .byte Q1, Q2, Q1, __, Q1, Q2, Q1, s(6)
+        .byte t(0), t(1), t(2), t(3), t(0), t(4), t(5), t(6)
+        .byte t(0), t(1), t(2), t(3), t(0), t(4), t(5), t(6)
+        .byte P1, P1, P2, P3, P1, P1, P2, P3
+        .byte s(0), s(1), s(2), s(3), s(0), s(4), s(5), s(6)
 order5: .byte __, __, D1, D2, PO
-        .byte KB, KW, KB, KF,  KB, KW, KB, KF
+        .byte KB, KW, KB, KF, KB, KW, KB, KF
         .byte KB, KW, KB, KW, KB, KW, KB, KF
-        .byte e(1), e(3), e(0), e(5)
         .byte KB, KW, KB, KW, KB, KW, KB, KF
-        .byte KB, KW, KB, KF
+        .byte KB, KW, KB, KF, KB, KW, KB, KF
+        .byte e(1), e(3), e(0), e(0), e(1), e(3), e(0), e(5)
+        .byte KB, KW, KB, KW, KB, KW, KB, KF
+        .byte KB, KW, KB, KW, KB, KW, KB, KF
+        .byte KB, KW, KB, KF, KB, KW, KB, KF
+        .byte KB, KW, KB, KW, KB, KW, KB, KF
 order6: .byte __, __, __, __, __
-        .byte __, __, __, __,  e(0), e(0), e(1), e(3)
+        .byte __, __, __, __, e(0), e(0), e(1), e(3)
         .byte e(0), e(1), e(2), e(3), e(0), e(1), e(4), e(5)
-        .byte C2_, C3_, C1, C6_
+        .byte e(0), e(1), e(2), e(3), H1_, H6_, H7_, H8_
+        .byte e(0), e(0), e(1), e(3), e(0), e(0), e(1), e(5)
+        .byte C2_, C3_, C1, C1, C2_, C3_, C1, C6_
         .byte H1_, H2_, H3_, H4_, H1_, H6_, H7_, H8_
-        .byte e(0), e(0), e(1), e(5)
+        .byte H1_, H2_, H3_, H4_, H1_, H6_, H7_, H8_
+        .byte __, __, __, __, e(0), e(0), e(1), e(3)
+        .byte e(0), e(1), e(2), e(3), e(0), e(1), e(4), e(5)
 // voice 2 on a mono machine
 mono2:  .byte __, __, D1, D2, BU
-        .byte __, __, __, __,  a(0), a(0), a(1), a(3)
+        .byte __, __, __, __, a(0), a(0), a(1), a(3)
         .byte s(0), s(1), s(2), s(3), s(0), s(4), s(5), s(6)
-        .byte a(1), a(3), a(0), a(5)
         .byte t(0), t(1), t(2), t(3), t(0), t(4), t(5), t(6)
-        .byte a(0), a(0), a(1), a(5)
+        .byte a(0), a(0), a(1), a(3), a(0), a(0), a(1), a(5)
+        .byte b(1), b(3), s(0), b(0), b(1), b(3), a(0), a(5)
+        .byte t(0), t(1), t(2), t(3), t(0), t(4), t(5), t(6)
+        .byte t(0), t(1), t(2), t(3), t(0), t(4), t(5), t(6)
+        .byte __, __, __, __, a(0), a(0), a(1), a(3)
+        .byte s(0), s(1), s(2), s(3), s(0), s(4), s(5), s(6)
 // bass note of the chord above F:  F 0  C# 8  G# 3  D# 10  A# 5  C 7
 root:   .byte 0, 0, 0, 0, 0
-        .byte 0, 0, 8, 10,  0, 0, 8, 10
+        .byte 0, 0, 8, 10, 0, 0, 8, 10
         .byte 0, 8, 3, 10, 0, 8, 5, 7
-        .byte 8, 10, 0, 7
         .byte 0, 8, 3, 10, 0, 8, 5, 7
-        .byte 0, 0, 8, 7
+        .byte 0, 0, 8, 10, 0, 0, 8, 7
+        .byte 8, 10, 0, 0, 8, 10, 0, 7
+        .byte 0, 8, 3, 10, 0, 8, 5, 7
+        .byte 0, 8, 3, 10, 0, 8, 5, 7
+        .byte 0, 0, 8, 10, 0, 0, 8, 10
+        .byte 0, 8, 3, 10, 0, 8, 5, 7
 orderLo: .byte <order1, <order2, <order3, <order4, <order5, <order6, <mono2
 orderHi: .byte >order1, >order2, >order3, >order4, >order5, >order6, >mono2
 // filter cutoff at the start of each bar; it moves in a straight line to the next
-.var c1 = List().add($08,$08,$06,$10,$20,  $08,$0a,$0c,$0e, $10,$14,$18,$1c,  $18,$1a,$1c,$1e,$20,$22,$24,$20,
-        $0c,$12,$1a,$26,  $28,$2a,$2c,$2e,$30,$32,$34,$36,  $24,$1c,$14,$0c,  $08)
-.var c2 = List().add($08,$08,$08,$12,$20,  $10,$12,$14,$16, $18,$1a,$1c,$1e,  $1c,$1e,$20,$22,$24,$26,$28,$24,
-        $12,$18,$20,$30,  $34,$36,$38,$3a,$3c,$3e,$40,$42,  $28,$20,$18,$12,  $10)
+.var c1 = List().add(8, 8, 6, 16, 32, 8, 10, 12, 14, 16, 20, 24, 28, 24, 26, 28, 30, 32, 34, 36, 32, 36, 38, 34, 36, 36, 38, 42, 44, 30, 26, 24, 28, 32, 36, 40, 30, 12, 14, 16, 16, 18, 22, 30, 42, 40, 42, 44, 46, 48, 50, 52, 54, 50, 52, 54, 56, 58, 60, 62, 64, 8, 10, 12, 14, 16, 20, 24, 28, 24, 26, 28, 30, 32, 34, 30, 20, 8)
+.var c2 = List().add(8, 8, 8, 18, 32, 16, 18, 20, 22, 24, 26, 28, 30, 28, 30, 32, 34, 36, 38, 40, 36, 44, 46, 48, 50, 50, 52, 54, 56, 36, 32, 28, 30, 34, 38, 42, 34, 18, 22, 24, 24, 26, 30, 36, 50, 52, 54, 56, 58, 60, 62, 64, 66, 62, 64, 66, 68, 70, 72, 74, 76, 16, 18, 20, 22, 24, 26, 28, 30, 28, 30, 32, 34, 36, 38, 30, 22, 16)
 // SID 2 sits behind SID 1 in the opening (low-pass + volume)
 vol2:   .fill 4, $1a
         .fill SONG_END - 4, $1f
+// the Multi-SID scene presents one chip, then the other
+soloBar: .fill SONG_LOOP, i == 21 || i == 22 ? 1 : i == 23 || i == 24 ? 2 : 0
 cut1:   .fill SONG_END, c1.get(i)
 cut2:   .fill SONG_END, c2.get(i)
 cut1Lo: .fill SONG_END, <((c1.get(i + 1) - c1.get(i)) * 16)
@@ -775,6 +836,7 @@ mSweep: .fill 6, 0
 mMode:  .fill 6, 0
 mNote:  .fill 6, 0
 mAge:   .fill 6, 0
+mHit:   .fill 6, 0
 mGlide: .fill 6, 0
 mLo:    .fill 6, 0
 mHi:    .fill 6, 0

@@ -3,7 +3,11 @@
 A 16K cartridge demo for the EVO64's onboard multi-ROM, written in 6510 assembly.
 It detects the video chip (PAL, NTSC, old NTSC, PAL-N) and the SIDs it is running on.
 
-**Status:** the opening sequence works, with a dual-SID soundtrack. Further parts and the menu are still to come.
+The show runs for about two minutes: opening, ClearVideo64, Multi-SID, Multi-ROM, tube preamps and finale. It ends in
+a menu that explains each feature, with a listening test for the SIDs and flat test pictures for tuning ClearVideo64.
+Any key or the fire button (port 2) skips to the menu. After a minute without input the show starts again.
+
+**Status:** complete in VICE on PAL, NTSC, old NTSC and PAL-N. Not yet tested on real hardware.
 
 ## Build
 
@@ -26,6 +30,9 @@ Set `VICE_BIN` to your `x64sc` (3.10 or later) if it is not on your PATH. The to
 | `tools/shots.py out ntsc 3,8,12` | Screenshots at given times, in emulated seconds |
 | `tools/check_boot.py` | Checks that the cartridge unpacks to exactly the assembled program |
 | `tools/check_tune.py` | Plays the tune in a 6502 emulator and checks every note against key and chord, `--mono` for one SID (needs `pip install py65`) |
+| `tools/check_keys.py` | Checks the keyboard and joystick code in a 6502 emulator (needs `pip install py65`) |
+| `tools/smooth.py ntsc 60` | Counts dropped frames per scene, on through the menu and the restart |
+| `tools/menu_tour.py ntsc out` | Opens every menu page and takes screenshots |
 | `tools/budget.py ntsc` | Measures the CPU cycles each scene uses per frame |
 | `tools/record.py out.wav c64c` | Records the soundtrack (needs ffmpeg) |
 | `tools/film.py out.mp4 c64c 640` | Records every frame to a video (needs ffmpeg) |
@@ -41,6 +48,10 @@ border, background and one mode register. Spare cycles copy the next frame's val
 as the pictures, so the tempo is 125 BPM on PAL and NTSC. SID 1 is a complete arrangement for mono machines, where
 it also plays the theme;
 SID 2 adds the lead, chords and echo, and doubles kick and bass, when a stereo pair is detected.
+
+`src/scenes.asm` holds the scenes between the opening and the finale. They use character graphics and leave most of
+the CPU free. `src/finale.asm` generates a raster routine that opens the side borders for the logo and the scroller.
+`src/menu.asm` is the menu. The list of cues near the top of `src/main.asm` sets when each scene starts, in beats.
 
 `tools/pack.py` compresses the program and `src/cart.asm` unpacks it.
 

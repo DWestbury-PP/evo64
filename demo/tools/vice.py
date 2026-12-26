@@ -27,7 +27,8 @@ class Vice:
         self.port = free_port()
         self.sock = None
         cmd = [VICE, "-default", *WINDOW, "+confirmonexit", "-jamaction", "5",
-               "-sounddev", "dummy", "-remotemonitor",
+               # the "dummy" device leaves the SIDs out, and the demo would not detect them
+               "-sounddev", "wav", "-soundarg", os.devnull, "-soundwarpmode", "1", "-remotemonitor",
                "-remotemonitoraddress", f"ip4://127.0.0.1:{self.port}", *args]
         self.p = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT,
                                   start_new_session=True)

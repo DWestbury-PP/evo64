@@ -47,6 +47,16 @@
 .const SHOW11 = $1b
 .const HIDE11 = $7b
 
+// The show, in beats. The bars of the song in music.asm follow the same plan
+.const B_OUT    = 50
+.const B_VIDEO  = 52
+.const B_SID    = 84
+.const B_ROM    = 116
+.const B_TUBE   = 148
+.const B_FINALE = 180
+.const B_MENU   = 244
+.const MENU     = 17            // number of the last scene
+
 * = $02 "Zero page" virtual
 zA:      .byte 0
 zX:      .byte 0
@@ -93,6 +103,25 @@ scrollPos: .word 0
 scrollOff: .byte 0
 scrollFirst: .byte 0
 splitOn: .byte 0
+finaleReady: .byte 0
+capFrom: .word 0                // caption or text being printed
+capPos:  .byte 0
+wipeStep: .byte 0
+wipeEnd: .byte 0
+wipeMax: .byte 0
+wipeRows: .byte 0
+plasmaT: .byte 0
+plasmaLook: .byte 0
+plasmaDone: .byte 0             // characters drawn, 128 = all
+sidPhase: .byte 0
+romBeat: .byte 0
+solo:    .byte 0                // 1 or 2: only this SID plays
+menuItem: .byte 0
+menuPage: .byte 0
+flat:    .byte 0                // colour of the test picture, 0 = off
+idle:    .word 0
+lastKey: .byte 0
+v20:     .byte 0
 v11:     .byte 0                // VIC registers for the next frame of a light scene
 v16:     .byte 0
 v18:     .byte 0
@@ -109,6 +138,13 @@ start:  sei
         sta $dd0d
         lda $dc0d
         lda $dd0d
+        lda #$ff                // keyboard and joystick
+        sta $dc02
+        lda #0
+        sta $dc03
+        lda #$03                // the VIC's bank select, which the KERNAL would set up
+        sta $dd02
+        sta $dd00
         ldx #zA
         lda #0
 !:      sta $00, x
@@ -183,6 +219,7 @@ start:  sei
 
         // for tests: build with :from=BEAT :state=SCENE to start there
 .if (cmdLineVars.containsKey("from")) {
+        jsr blackout
         sei
         lda #cmdLineVars.get("from").asNumber()
         sta beat
@@ -194,7 +231,16 @@ start:  sei
 main:   lda frames
 !:      cmp frames
         beq !-
-        ldx state
+        lda beat                // a key during the show opens the menu
+        cmp #4
+        bcc !+
+        lda state
+        cmp #MENU
+        beq !+
+        jsr anyKey
+!:      ldx state
+        lda cueBeat, x
+        beq !+                  // the last scene stays
         lda beat
         cmp cueBeat, x
         bcc !+
@@ -211,8 +257,10 @@ main:   lda frames
 go:     jsr $ffff
         jmp main
 
-cueBeat: .byte 4, 8, 16, 17, 18, 20, 52, 255
-scenes:  .word cursor, typing, wobble, collapse, handover, burst, showtime, finale
+cueBeat: .byte 4, 8, 16, 17, 18, 20, B_OUT, B_VIDEO, B_SID - 2, B_SID, B_ROM - 2, B_ROM
+        .byte B_TUBE - 2, B_TUBE, B_FINALE - 2, B_FINALE, B_MENU, 0
+scenes:  .word cursor, typing, wobble, collapse, handover, burst, showtime
+         .word logoOut, plasma, wipe, sids, wipe, roms, wipe, tubes, wipe, finale, menu
 
 // 1. READY. and a blinking cursor
 cursor: lda frac
@@ -400,7 +448,8 @@ showtime:
         lda zoneOn
         bne !+
         jsr openZone
-!:      jsr glint
+!:      jsr plasmaChar          // the next scene needs a character set
+        jsr glint
         lda frac
         lsr
         lsr
@@ -670,6 +719,20 @@ leaveIrq:
         ldx zX
         ldy zY
 nmi:    rti
+
+// Unpack and start again from the cartridge. This must stay below $8000: the
+// cartridge ROM replaces the memory from there to $bfff.
+replay: sei
+        lda #0
+        sta $d015
+        sta $d01a
+        lda #$03
+        sta $dd00
+        lda #$37
+        sta $01
+        jmp ($8000)
+.errorif * > $8000, "replay would vanish under the cartridge ROM"
+
 
 advance:
         jsr musicPlay           // before the clock moves: pictures need a frame to appear
@@ -1149,7 +1212,8 @@ logoMap:      .import binary "../build/logo_map.bin"
         .import binary "../build/logo_sprites.bin"
 * = $9000 "Music"              // above both kernels, which end below $8c00
 #import "music.asm"
-* = $a000 "Scenes"
+* = $a300 "Scenes"
+.errorif mVarsEnd > *, "music variables run into the scenes"
 #import "scenes.asm"
 .errorif * > $d000, "scenes run into the I/O area"
 

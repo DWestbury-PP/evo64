@@ -62,8 +62,11 @@ finaleInit:
         inx
         bne !-
         sta $3fff               // what the VIC shows where there is no text
+        lda finaleReady         // usually prepared during the Multi-ROM scene
+        bne !+
         jsr logoSprites
         jsr finaleKernel
+!:
         ldx #7
 !:      txa
         ora #F_TEXT / 64
@@ -78,6 +81,8 @@ finaleInit:
         sta scrollOff
         sta scrollFirst
         jsr nextLetter
+        lda #$bd                // the collapse has shortened the stripe painter: undo that
+        sta eachLine + NARROW * 18
         lda #8
         sta flash
         jsr logoSwing
@@ -131,11 +136,8 @@ finaleTop:
         ldx zX
         rti
 
-// The kernel ends here, on line 230
+// The kernel ends here, on line 230. The last stripe line has left everything black
 finaleEnd:
-        lda #0
-        sta $d020
-        sta $d021
         lda #$0b
         sta $d011
         nextIrq(finaleTop, 49)
@@ -434,6 +436,7 @@ mapHi:  .fill 8, >(logoMap + i * 24)
 // sprites run from the end of the sprite fetches to cycle 56, where "dec $d016" keeps
 // the border from closing; its write cycles still get through when the VIC takes the bus.
 finaleKernel:
+        inc finaleReady
         lda #<F_KERNEL
         ldx #>F_KERNEL
         jsr setTarget
@@ -682,7 +685,7 @@ wrapOf:     .byte 8, 0, 0
         .eval ll.set(y + 1, PTRS2)
 }
 logoLines: .fill 63, ll.get(i)
-scrollColors: .byte 1, IDLE, 1, 7, 7, 13, 13, 13, 3, 3, 3, 14, 14, 14, 14, IDLE
+scrollColors: .byte 14, IDLE, 14, 3, 3, 13, 13, 7, 7, 1, 1, 7, 13, 3, 14, IDLE
 
 // register writes between logo and scroller: X, pointers, Y, X bit 8, stretch in both directions
 .for (var h = 0; h < 2; h++) {

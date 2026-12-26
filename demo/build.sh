@@ -10,6 +10,7 @@ if [ -z "${KICKASS:-}" ] || [ ! -f "$KICKASS" ]; then
 fi
 mkdir -p build
 python3 tools/mklogo.py src/logo.txt build
+python3 tools/mktube.py build/tube.bin
 assemble() {
   if ! "$JAVA" -jar "$KICKASS" "$@" > build/assemble.log; then cat build/assemble.log >&2; exit 1; fi
   grep 'bytes' build/assemble.log || true
