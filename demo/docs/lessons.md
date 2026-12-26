@@ -82,4 +82,5 @@ Everything here comes from VICE 3.10. Nothing has been confirmed on real hardwar
 3. Run `stability.py` (also with address `6800`) and `smooth.py` on all four models. Expect one dropped frame in the
    whole show, as the finale starts.
 4. Run `menu_tour.py` and film the show, then look at both.
-5. Try it on real hardware.
+5. Copy `build/evo64-demo.bin` to `evo64-demo.bin`, the image people download, and commit it.
+6. Try it on real hardware.

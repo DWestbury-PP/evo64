@@ -11,7 +11,16 @@ Any key or the fire button (port 2) skips to the menu. After a minute without in
 
 **Status:** complete in VICE on PAL, NTSC, old NTSC and PAL-N. Not yet tested on real hardware.
 
-## Build
+## Just want to run it?
+
+Download [`evo64-demo.bin`](evo64-demo.bin). You do not need to build anything. It is a raw 16K cartridge image
+without a header, for one of the 16K cartridge slots in your EVO64's EPROM. The
+[ROM Management guide](../documentation/EVO64%20ROM%20Management.pdf) shows how to add images to the EPROM and select them.
+
+It has not been tested on real hardware yet, so keep a copy of your current EPROM contents. For the full soundtrack,
+set the SIDs to stereo.
+
+## Build it yourself
 
 You need Python 3, Java and [KickAssembler](http://theweb.dk/KickAssembler).
 
