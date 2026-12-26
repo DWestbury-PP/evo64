@@ -11,11 +11,11 @@
 .const FIRST   = 40             // first raster line the kernel controls
 .const LINES   = 212
 .const CENTER  = 98             // table index of the line everything grows from
-.const REACH   = 60             // how far the stripes can travel from CENTER
-.const BAND_MIN = 28             // smallest blue band while the stripes bounce
+.const REACH   = 66             // how far the stripes can travel from CENTER
+.const BAND_MIN = 34             // smallest blue band while the stripes bounce
 .const WOBBLE_TOP = 56          // raster lines around the boot text
 .const WOBBLE_END = 112
-.const TEXTTOP = 200            // raster line where the text area begins
+.const TEXTTOP = 208            // raster line where the text area begins
 
 // Tables the kernels display from, one byte per raster line
 .const BORDER  = $3000          // kernel 1: $d020
@@ -24,6 +24,10 @@
 .const STRIPE  = $3300          // kernel 2: $d020 and $d021
 .const MODE    = $3400          // kernel 2: $d011 (ECM + BMM = black line)
 .const RIPPLE  = $3500          // 8 pages, one per wobble strength
+.const SPRITES = $2800          // logo shading, 32 sprites
+.const LOGOTOP = 107            // first raster line of the logo
+.const ZONE0   = LOGOTOP - 1 - FIRST     // lines the kernel leaves to the logo sprites:
+.const ZONE1   = 175 - FIRST             // solid blue, so there is nothing to time
 .const IMMLO   = $3d00
 .const IMMHI   = $3e00
 .const KERNEL1 = $4000
@@ -58,6 +62,10 @@ gpHi:    .byte 0
 line:    .byte 0
 qLine:   .byte 0
 qField:  .byte 0
+saveLine: .byte 0
+saveField: .byte 0
+logoIn:  .byte 0
+zoneOn:  .byte 0                // the logo sprites are showing
 count:   .byte 0
 height:  .byte 0
 wave:    .byte 0
@@ -67,6 +75,7 @@ sid2:    .byte 0
 tmp:     .byte 0
 lastBand: .byte 0
 voices:  .byte 0                // 3, or 6 with a second SID in stereo
+cutAdd:  .word 0                // filter offset per SID: a 6581 needs more
 mp:      .word 0                // music pointer
 state:   .byte 0
 zpEnd:
@@ -318,16 +327,20 @@ blackLine:
 // 5. behind the black, swap the set: logo in, second kernel in
 handover:
         lda typed
-        beq !+
-        lda #0
-        sta typed
+        beq second
+        lda #0                  // first frame: same white line, but from kernel 2, where
+        sta typed               // white characters cannot show on it
         ldx #0
         jsr clearScreen
-        jsr drawLogo
         ldx #<-20
         jsr drawStripes
         lda #>KERNEL2
         sta nextKernel + 1
+        rts
+second: lda logoIn
+        bne !+
+        inc logoIn
+        jmp drawLogo
 !:      rts
 
 // 6. the line bursts into the badge stripes
@@ -353,6 +366,10 @@ burst:  lda beat
 
 // 7. on show: stripes bounce with the beat, the machine introduces itself
 showtime:
+        lda zoneOn
+        bne !+
+        jsr openZone
+!:
         lda frac
         lsr
         lsr
@@ -371,9 +388,9 @@ open:   sta MODE + TEXTTOP - FIRST - 1, y
         dey
         bne open
 column: lda videoText, x
-        sta SCREEN + 19*40, x
+        sta SCREEN + 20*40, x
         lda sidText, x
-        sta SCREEN + 21*40, x
+        sta SCREEN + 22*40, x
         inc typed
 !:      rts
 
@@ -386,8 +403,71 @@ drawOuterStripes:
         tax
         jmp eachLine + BAND_MIN * 18    // 18 bytes of code per step
 
+// Cut the logo lines out of kernel 2: from now on it leaves at line ZONE0, three
+// interrupts multiplex the sprites, and it is re-entered at line ZONE1
+openZone:
+        lda IMMLO + ZONE0       // address of the line's first operand, one past its start
+        sta gp
+        ldx IMMHI + ZONE0
+        stx gpHi
+        lda gp
+        bne !+
+        dec gpHi
+!:      dec gp
+        ldy #2
+!:      lda leave, y
+        sta (gp), y
+        dey
+        bpl !-
+        lda IMMLO + ZONE1
+        sec
+        sbc #1
+        sta zoneBack + 1
+        lda IMMHI + ZONE1
+        sbc #0
+        sta zoneBackHi + 1
+        inc zoneOn
+        jsr spritesTop
+        lda #$ff
+        sta $d015
+        rts
+leave:  jmp zoneStart
+
+.macro spriteBlock(b) {
+        ldx #SPRITES / 64 + b * 8
+        .for (var i = 0; i < 8; i++) {
+                stx SCREEN + $3f8 + i
+                .if (i < 7) inx
+        }
+}
+.macro spriteRow(r) {
+        lda #LOGOTOP - 1 + r * 21     // a sprite appears one line below its Y
+        .for (var i = 0; i < 8; i++) sta $d001 + i * 2
+}
+.macro nextIrq(handler, raster) {
+        lda #<handler
+        sta $fffe
+        lda #>handler
+        sta $ffff
+        lda #raster
+        sta $d012
+        asl $d019
+}
+spritesTop:
+        spriteBlock(0)
+        spriteRow(0)
+        rts
+
 // Paint the stripes mirrored around CENTER. X = height of the blue band, negative while hidden
+.const NARROW = 44              // steps to draw while the band is under NARROW - 23
 drawStripes:
+        lda #$bd                // lda abs, x: draw everything
+        cpx #NARROW - 23
+        bcc !+
+        cpx #$80
+        bcc !all+
+!:      lda #$60                // rts: beyond this line it is still black
+!all:   sta eachLine + NARROW * 18
         stx tmp
         lda #0
         sec
@@ -431,6 +511,41 @@ lineFix: .byte $c9, $00         // 2, 3 or 4 cycles for 63, 64 or 65 per line
         nop
 kernel: jmp KERNEL1
 
+// The logo zone. Pointers may change anywhere in the first five lines of a block.
+zoneStart:
+        nextIrq(mux1, LOGOTOP + 16)
+        jmp leaveIrq
+mux1:   sta zA
+        stx zX
+        spriteBlock(1)
+        spriteRow(1)
+        nextIrq(mux2, LOGOTOP + 32)
+        jmp muxDone
+mux2:   sta zA
+        stx zX
+        spriteBlock(2)
+        spriteRow(2)
+        nextIrq(mux3, LOGOTOP + 48)
+        jmp muxDone
+mux3:   sta zA
+        stx zX
+        spriteBlock(3)
+zoneBack: lda #0
+        sta kernel + 1
+zoneBackHi: lda #0
+        sta kernel + 2
+        lda #<irq1
+        sta $fffe
+        lda #>irq1
+        sta $ffff
+        lda #FIRST + ZONE1 - 3
+        sta $d012
+        asl $d019
+muxDone:
+        lda zA
+        ldx zX
+        rti
+
 kernelDone:
         lda #<irq1
         sta $fffe
@@ -440,9 +555,15 @@ kernelDone:
 nextKernel:
         lda #>KERNEL1           // both kernels start on a page boundary
         sta kernel + 2
+        lda #0
+        sta kernel + 1
         lda #SHOW16
         sta $d016
-        jsr advance
+        lda zoneOn
+        beq !+
+        jsr spritesTop
+!:      jsr advance
+leaveIrq:
         lda zA
         ldx zX
         ldy zY
@@ -480,6 +601,27 @@ makeKernel:
         sta qField
 genLine:
         ldx line
+        cpx #ZONE0              // zone lines get their own copy queue, because the
+        bne !+                  // rest must stay animated when the zone is cut out
+        lda qLine
+        sta saveLine
+        lda qField
+        sta saveField
+        lda #0
+        sta qField
+        stx qLine
+!:      cpx #ZONE1
+        bne !+
+        lda qLine
+        cmp #ZONE1
+        beq !ok+
+        inc $d020               // cannot happen: the zone did not finish its queue
+        jmp *
+!ok:    lda saveLine
+        sta qLine
+        lda saveField
+        sta qField
+!:
         lda gp
         clc
         adc #1
@@ -545,6 +687,11 @@ copyOne:
         lda #0
         sta qField
         inc qLine
+        lda qLine
+        cmp #ZONE0
+        bne copied
+        lda #ZONE1              // reached from outside: skip the zone
+        sta qLine
 copied: dec count
         bne copyOne
         lda cpl
@@ -691,6 +838,10 @@ stereo: lda #6
         lda sid2
         ldy #31
         jsr putModel
+        lda cutAdd
+        sta cutAdd + 1
+        lda #0
+        sta cutAdd
 model1:
         lda #$ff
         sta $d412
@@ -701,7 +852,11 @@ model1:
         lda $d41b
         ldy #11
 putModel:
-        ldx #0                  // 8580 reads 2, 6581 reads 3
+        cmp #3
+        bne !+
+        ldx #$28
+        stx cutAdd              // SID 2 is measured first and moved below
+!:      ldx #0                  // 8580 reads 2, 6581 reads 3
         cmp #2
         beq !+
         ldx #4
@@ -818,20 +973,36 @@ clearScreen:                    // X = 0
         rts
 
 drawLogo:
-        ldx #21
-!:      .for (var r = 0; r < 6; r++) {
-                lda logoMap + r*22, x
-                sta SCREEN + (8 + r)*40 + 9, x
+        ldx #23
+!:      lda #1                  // colour first: white on the white line
+        .for (var r = 0; r < 8; r++) sta $d800 + (7 + r)*40 + 8, x
+        .for (var r = 0; r < 8; r++) {
+                lda logoMap + r*24, x
+                sta SCREEN + (7 + r)*40 + 8, x
         }
-        lda #1
-        .for (var r = 0; r < 6; r++) sta $d800 + (8 + r)*40 + 9, x
         dex
         bpl !-
+        ldx #7                  // hires, light blue, in front of the characters
+!:      txa
+        asl
+        tay
+        lda spriteX, x
+        sta $d000, y
+        lda #14
+        sta $d027, x
+        dex
+        bpl !-
+        lda #0
+        sta $d010
+        sta $d017
+        sta $d01b
+        sta $d01c
+        sta $d01d
         ldx #39
 !:      lda #14
-        sta $d800 + 19*40, x
+        sta $d800 + 20*40, x
         lda #3
-        sta $d800 + 21*40, x
+        sta $d800 + 22*40, x
         dex
         bpl !-
         rts
@@ -851,8 +1022,8 @@ models:     .text "85806581 SID"
 
 sine:       .fill 256, round(15.5 + 15.5 * sin(toRadians(i * 360 * 3 / 256)) * (0.65 + 0.35 * sin(toRadians(i * 360 * 5 / 256))))
 collapseTo: .fill 64, 2 + round((LINES - CENTER - 2) * pow(max(0, 1 - i / 48), 2.2))
-burstTo:    .fill 128, min(38, round(-16 + 46 * (1 - pow(1 - i / 127, 3) * cos(i / 127 * PI * 1.5))))
-bounce:     .fill 64, 30 + round(6 * pow(1 - i / 63, 3) * sin(min(1, i / 6) * PI / 2))
+burstTo:    .fill 128, min(43, round(-16 + 55 * (1 - pow(1 - i / 127, 3) * cos(i / 127 * PI * 1.5))))
+bounce:     .fill 64, 37 + round(6 * pow(1 - i / 63, 3) * sin(min(1, i / 6) * PI / 2))
 
 // distance from the leading edge -> colour: blue inside, badge stripes, white rim
 .function profile(d) {
@@ -866,12 +1037,15 @@ stripeProfile: .fill 64 + REACH + 32, profile(i - 64)
 .align $100
 modeProfile:   .fill 64 + REACH + 32, (i - 64) < 22 ? SHOW11 : HIDE11
 
+spriteX:      .fill 8, 24 + 8*8 + i*24
 logoMap:      .import binary "../build/logo_map.bin"
 logoCharData: .fill logoChars.getSize(), logoChars.get(i)
 .errorif * > $2000, "main code runs into the charset"
 .print "main: " + (* - start) + " bytes"
 .label wobbleSum = $3f00
 
-* = $2800 "Music"
+* = SPRITES "Logo sprites"
+        .import binary "../build/logo_sprites.bin"
+* = $9000 "Music"              // above both kernels, which end below $8c00
 #import "music.asm"
-.errorif patHi > $3000, "music runs into the tables"
+

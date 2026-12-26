@@ -3,15 +3,58 @@
 // Driven by the demo's (beat, frac) clock instead of counting frames, so the
 // tempo is 125 BPM on every machine and picture and sound share one timeline.
 //
-//   SID 1  kick + bass | arpeggio | drums     complete on its own (mono)
-//   SID 2  lead        | echo     | pad       only played on a stereo machine
+//   SID 1  kick + bass | arpeggio    | drums   complete on its own (mono)
+//   SID 2  lead or pad | kick + bass | echo    only played on a stereo machine
 //
-// SID 2 runs one frame behind SID 1, which spreads the CPU load.
+// Kick and bass play on both chips, which puts them in the middle.
 // Variables beat, frac, voices and mp (pointer) live in the main program.
 
 .const SONG_LOOP = 5            // bar the song returns to
 .const SONG_END  = 21
 .const PREP = 42                // frac within a step (0-63) where the next step is prepared
+
+// ---------------------------------------------------------------- instruments
+.var iTab = List()
+.var iGate = List()
+.var iWidth = List()
+.var iDepth = List()
+.var iAD = List()
+.var iSR = List()
+.var tWave = List()
+.var tPitch = List()
+// table: wave, pitch, wave, pitch.. (pitch 0 = play the note)
+.function instrument(ad, sr, gate, width, depth, table) {
+        .eval iTab.add(tWave.size())
+        .for (var i = 0; i < table.size(); i += 2) {
+                .eval tWave.add(table.get(i))
+                .eval tPitch.add(table.get(i + 1))
+        }
+        .eval tWave.add(0)
+        .eval tPitch.add(0)
+        .eval iAD.add(ad)
+        .eval iSR.add(sr)
+        .eval iGate.add(gate)
+        .eval iWidth.add(width)
+        .eval iDepth.add(depth)
+        .return iAD.size() - 1
+}
+.var drums = Hashtable()
+// Every sound opens with one frame of $09 (gate + test bit), which restarts the
+// oscillator. With decay 0 the sustain level sets the loudness of an instrument.
+.eval drums.put("k", instrument($00, $f8, 0, 6, 0, List().add($09,$70, $81,$70, $41,$11, $41,$0b, $11,$07, $11,$05, $11,$04, $11,$04, $10,$03)))
+.eval drums.put("h", instrument($00, $53, 0, 0, 0, List().add($09,$f8, $81,$f8, $80,$f8)))
+.eval drums.put("o", instrument($00, $57, 0, 0, 0, List().add($09,$f0, $81,$f0, $80,$e8)))
+.eval drums.put("c", instrument($00, $98, 0, 0, 0, List().add($09,$50, $81,$58, $81,$2c, $81,$50, $81,$30, $80,$40)))
+.eval drums.put("t", instrument($00, $42, 0, 0, 0, List().add($09,$70, $81,$70, $80,$28)))
+.eval drums.put("z", instrument($0a, $00, 0, 5, 0, List().add($81,$80, $41,$70, $41,$58, $41,$44, $41,$34, $41,$28, $41,$1e, $41,$16, $41,$10, $41,$0b, $41,$07, $41,$04, $41,$02)))
+.eval drums.put("x", instrument($0b, $00, 0, 0, 0, List().add($09,$ff, $81,$ff, $81,$c0, $81,$a0, $81,$90)))
+.var BASS  = instrument($06, $c8, 5, 6, 0, List().add($09,$70, $81,$70, $41,0))
+.eval        instrument($04, $a8, 5, 0, 0, List().add($09,$70, $81,$70, $21,0))   // the same on SID 2
+.var ARP   = instrument($00, $98, 5, 5, 0, List().add($09,1, $41,1, $41,1, $41,0, $11,0))
+.var ECHO  = instrument($00, $58, 5, 5, 0, List().add($09,1, $41,1, $11,1, $11,0))
+.var LEAD  = instrument($08, $a9, 0, 6, 1, List().add($09,1, $41,1, $41,1, $41,0))
+.var PAD   = instrument($a0, $6a, 0, 5, 0, List().add($41,0))
+.var DRONE = instrument($c9, $a8, 0, 4, 1, List().add($41,0))
 
 // ---------------------------------------------------------------- player
 // A = 0 for a PAL clock, 12 for an NTSC clock
@@ -58,20 +101,14 @@ musicInit:
         lda #15
         sta mRow
         jsr nextRow
-        ldx #2
-        jsr prepare
         ldx voices
-        cpx #6
-        bne !+
-        ldx #5
+        dex
         jsr prepare
-!:      lda #1
+        lda #1
         sta mReady
         rts
 
 musicPlay:                      // once per frame
-        lda mJob                // SID 2 does now what SID 1 did last frame
-        sta mJobLate
         ldy #0
         lda frac
         and #$3f
@@ -85,29 +122,20 @@ musicPlay:                      // once per frame
 !late:  bne !go+                // next step already prepared
         inc mReady
         ldy #1
-!go:    sty mJob
-        cpy #1
-        bcc !sid2+
-        bne !+
-        jsr nextRow
-        ldx #2
-        jsr prepare
-        jmp !sid2+
-!:      jsr sweep
-        ldx #2
-        jsr trigger
-!sid2:  lda voices
-        cmp #6
-        bne !+
-        lda mJobLate
+!go:    cpy #1
+        bcc !go+
+        ldx voices
+        dex
+        cpy #2
         beq !+
-        ldx #5
-        cmp #1
-        bne !t+
+        jsr nextRow
         jsr prepare
-        jmp !+
-!t:     jsr trigger
-!:
+        jmp !go+
+!:      jsr sweep
+        ldx voices
+        dex
+        jsr trigger
+!go:
         inc mLfo                // slow triangle for pulse width and vibrato
         lda mLfo
         bpl !+
@@ -131,7 +159,8 @@ musicPlay:                      // once per frame
         bpl !+
         eor #$ff
 !:      lsr
-        lsr
+        sec
+        sbc #32
         sta mVib
 
         ldx voices
@@ -160,22 +189,44 @@ voice:  ldy mTab, x             // step through the wave table
         adc mWidth, x
         sta $d403, y
         lda mFixed, x
+        cmp #2
+        bcs drumPitch
+        cmp #1
+        bne !+
+        lda mLo, x              // an octave up
+        asl
+        sta $d400, y
+        lda mHi, x
+        rol
         bne drumPitch
-        lda mGlide, x
+!:      lda mGlide, x
         beq !+
         jsr glide
 !:      lda mDepth, x
-        beq !+
-        lda mVib
-!:      clc
-        adc mLo, x
+        beq !still+
+        lda mAge, x             // vibrato arrives late, like a player's would
+        cmp #18
+        bcs !+
+        inc mAge, x
+!still: lda mLo, x
         sta $d400, y
         lda mHi, x
-        adc #0
+        jmp drumPitch
+!:      lda mLo, x
+        clc
+        adc mVib                // signed, centred on the note
+        sta $d400, y
+        lda mVib
+        ora #$7f
+        bmi !+
+        lda #0
+!:      adc mHi, x
 drumPitch:
         sta $d401, y
         dex
-        bpl voice
+        bmi !+
+        jmp voice
+!:
 
         // filters: automation, plus a pluck on every arpeggio note
         lda mPluck
@@ -188,23 +239,33 @@ drumPitch:
         sta mPluck
         clc
         adc mCut1 + 1
+        clc
+        adc cutAdd
+        sta $d416
+        lda mFixed              // the bass is filtered, kick and attack noise are not
+        cmp #2
+        lda #$a3
         bcc !+
-        lda #$ff
-!:      sta $d416
-        lda mFixed              // the bass is filtered, the kick is not
-        beq !+
-        lda #1
-!:      eor #$63
-        sta $d417
+        lda #$a2
+!:      sta $d417
         lda voices
         cmp #6
         bne !+
         lda mTri
         lsr
         lsr
+        lsr
         clc
         adc mCut2 + 1
+        clc
+        adc cutAdd + 1
         sta $d436
+        lda mFixed + 4
+        cmp #2
+        lda #$87
+        bcc !out+
+        lda #$85
+!out:   sta $d437
 !:      rts
 
 // slide an eighth of the way to the target pitch
@@ -229,7 +290,8 @@ glide:  lda mToLo, x
         sta mHi, x
         rts
 
-nextRow:                        // advance the song by one step
+nextRow:                        // advance the song by one step, keeps X
+        stx mTmp
         ldy mRow
         iny
         cpy #16
@@ -242,6 +304,7 @@ nextRow:                        // advance the song by one step
         ldx #SONG_LOOP
 !bar:   stx mBar
 !:      sty mRow
+        ldx mTmp
         rts
 
 sweep:                          // filter automation, once per step
@@ -275,11 +338,9 @@ sweep:                          // filter automation, once per step
         sta mCut2 + 1
         rts
 
-// Fetch the next step for three voices ending at X. A note that is about to be
+// Fetch the next step for voices X to 0. A note that is about to be
 // retriggered is silenced now, so its envelope starts cleanly.
 prepare:
-        lda #3
-        sta mCount
 !next:  lda mBar
         clc
         adc orderLo, x
@@ -310,16 +371,14 @@ prepare:
         sta $d405, y
         sta $d406, y
 !:      dex
-        dec mCount
-        bne !next-
+        bpl !next-
         rts
 
-trigger:                        // start the prepared step on three voices ending at X
-        lda #3
-        sta mCount
+trigger:                        // start the prepared step on voices X to 0
 !next:  lda mNext, x
-        beq !skip+
-        bpl !+
+        bne !+
+        jmp !skip+
+!:      bpl !+
         and #$7f                // tied note: only the target pitch changes
         tay
         lda freqLo, y
@@ -336,9 +395,11 @@ trigger:                        // start the prepared step on three voices endin
         and #$1f
         tay                     // drum: brings its own instrument and pitch
         bpl !start+
-!note:  cpx #0                  // the bass follows the chord
+!note:  ldy mInst, x
+        cpy #BASS               // the bass follows the chord
         bne !+
         ldy mBar
+        clc
         adc root, y
 !:      tay
         lda freqLo, y
@@ -349,9 +410,14 @@ trigger:                        // start the prepared step on three voices endin
         sta mGlide, x
         cpx #1
         bne !+
-        lda #$50
+        lda #$38
         sta mPluck
 !:      ldy mInst, x
+        cpx #4                  // SID 2 has its own version of the bass
+        bne !start+
+        cpy #BASS
+        bne !start+
+        iny
 !start: lda insTab, y
         sta mTab, x
         lda insGate, y
@@ -360,6 +426,8 @@ trigger:                        // start the prepared step on three voices endin
         sta mWidth, x
         lda insDepth, y
         sta mDepth, x
+        lda #0
+        sta mAge, x
         lda #$ff
         sta mMask, x
         lda insAD, y
@@ -370,8 +438,7 @@ trigger:                        // start the prepared step on three voices endin
         lda mTmp
         sta $d405, y
 !skip:  dex
-        dec mCount
-        beq !+
+        bmi !+
         jmp !next-
 !:      rts
 
@@ -382,45 +449,6 @@ topLo:  .fill 12, <pitch(72 + i, 985248)
 topHi:  .fill 12, >pitch(72 + i, 985248)
         .fill 12, >pitch(72 + i, 1022727)
 
-// ---------------------------------------------------------------- instruments
-.var iTab = List()
-.var iGate = List()
-.var iWidth = List()
-.var iDepth = List()
-.var iAD = List()
-.var iSR = List()
-.var tWave = List()
-.var tPitch = List()
-// table: wave, pitch, wave, pitch.. (pitch 0 = play the note)
-.function instrument(ad, sr, gate, width, depth, table) {
-        .eval iTab.add(tWave.size())
-        .for (var i = 0; i < table.size(); i += 2) {
-                .eval tWave.add(table.get(i))
-                .eval tPitch.add(table.get(i + 1))
-        }
-        .eval tWave.add(0)
-        .eval tPitch.add(0)
-        .eval iAD.add(ad)
-        .eval iSR.add(sr)
-        .eval iGate.add(gate)
-        .eval iWidth.add(width)
-        .eval iDepth.add(depth)
-        .return iAD.size() - 1
-}
-.var drums = Hashtable()
-.eval drums.put("k", instrument($09, $00, 0, 6, 0, List().add($81,$38, $41,$1c, $41,$12, $11,$0d, $11,$0a, $11,$08, $11,$06, $11,$05, $11,$04, $11,$03)))
-.eval drums.put("h", instrument($02, $00, 0, 0, 0, List().add($81,$f8)))
-.eval drums.put("o", instrument($06, $00, 0, 0, 0, List().add($81,$e0)))
-.eval drums.put("c", instrument($07, $00, 0, 0, 0, List().add($81,$58, $81,$28, $81,$60, $81,$2c, $81,$48, $81,$40)))
-.eval drums.put("t", instrument($00, $00, 0, 0, 0, List().add($81,$70, $81,$20)))
-.eval drums.put("z", instrument($0a, $00, 0, 5, 0, List().add($81,$80, $41,$70, $41,$58, $41,$44, $41,$34, $41,$28, $41,$1e, $41,$16, $41,$10, $41,$0b, $41,$07, $41,$04, $41,$02)))
-.eval drums.put("x", instrument($0b, $00, 0, 0, 0, List().add($81,$ff, $81,$c0, $81,$a0, $81,$90)))
-.var BASS  = instrument($09, $90, 5, 6, 0, List().add($21,0, $41,0))
-.var ARP   = instrument($07, $20, 4, 0, 0, List().add($21,0))
-.var LEAD  = instrument($2a, $a9, 0, 0, 1, List().add($21,0))
-.var PAD   = instrument($8a, $6a, 0, 5, 1, List().add($41,0))
-.var ECHO  = instrument($07, $00, 4, 0, 0, List().add($11,0))
-.var DRONE = instrument($c9, $a8, 0, 4, 1, List().add($41,0))
 insTab:   .fill iTab.size(), iTab.get(i)
 insGate:  .fill iGate.size(), iGate.get(i)
 insWidth: .fill iWidth.size(), iWidth.get(i)
@@ -463,17 +491,16 @@ tabPitch: .fill tPitch.size(), tPitch.get(i)
         .eval patIns.add(ins)
         .return pats.size() - 1
 }
-// 3-against-4 arpeggio over five chord tones, and its echo three steps later
-.var shape = List().add(0,2,4, 1,2,4, 0,2,3, 1,2,4, 0,2,4,3)
+// three chord tones rolling against four beats, and an echo two steps later
 .function arp(ins, chord, delay) {
         .var s = ""
-        .for (var i = 0; i < 16; i++) .eval s = s + (i > 0 ? " " : "") + chord.get(shape.get(mod(i + 16 - delay, 16)))
+        .for (var i = 0; i < 16; i++) .eval s = s + (i > 0 ? " " : "") + chord.get(mod(mod(i + 16 - delay, 16), 3))
         .return pattern(ins, s)
 }
-.var FM = List().add("F3","C4","G4","G#4","C5")
-.var DB = List().add("F3","C#4","F4","G#4","C5")
-.var AB = List().add("D#3","C4","G4","G#4","C5")
-.var EB = List().add("D#3","A#3","F4","G4","A#4")
+.var FM = List().add("F4","C5","G#4")
+.var DB = List().add("F4","C#5","G#4")
+.var AB = List().add("D#4","C5","G#4")
+.var EB = List().add("D#4","A#4","G4")
 
 .var __ = pattern(0, ". . . . . . . . . . . . . . . .")
 // SID 1: kick and bass (written in F, moved to the chord by the root table)
@@ -501,27 +528,27 @@ tabPitch: .fill tPitch.size(), tPitch.get(i)
 .var D2 = pattern(DRONE, ". . . . . . . . ~C2 . . . . . . .")
 .var BU = pattern(ARP, "- . . . . . . . C4 F4 G4 G#4 C5 F5 G5 C6")
 // SID 2: echo
-.var E1 = arp(ECHO, FM, 3)
-.var E2 = arp(ECHO, DB, 3)
-.var E3 = arp(ECHO, AB, 3)
-.var E4 = arp(ECHO, EB, 3)
+.var E1 = arp(ECHO, FM, 2)
+.var E2 = arp(ECHO, DB, 2)
+.var E3 = arp(ECHO, AB, 2)
+.var E4 = arp(ECHO, EB, 2)
 // SID 2: pad
-.var P1 = pattern(PAD, "G#4 . . . . . . . . . . . . . . .")
-.var P2 = pattern(PAD, "F4 . . . . . . . . . . . . . . .")
-.var P3 = pattern(PAD, "D#4 . . . . . . . . . . . . . . .")
-.var P4 = pattern(PAD, "G4 . . . . . . . . . . . . . . .")
+.var P1 = pattern(PAD, "G#3 . . . . . . . . . . . . . . .")
+.var P2 = pattern(PAD, "C#4 . . . . . . . . . . . . . . .")
+.var P3 = pattern(PAD, "C4 . . . . . . . . . . . . . . .")
+.var P4 = pattern(PAD, "A#3 . . . . . . . . . . . . . . .")
+.var P5 = pattern(PAD, "D#4 . . . . . . . . . . . . . . .")
 .var PO = pattern(PAD, "- . . . . . . . C4 . . . . . . .")
 // SID 2: lead
 .var L0 = pattern(LEAD, "- . . . . . . . F3 . ~C5 . . . . .")
-.var LX = pattern(LEAD, "- . . . . . . . . . . . . . . .")
-.var L1 = pattern(LEAD, "C5 . . . . . ~D#5 . . . ~C5 . . . . .")
-.var L2 = pattern(LEAD, "G4 . . . . . . . . . . . ~G#4 . . .")
-.var L3 = pattern(LEAD, "G#4 . . . . . ~C5 . . . ~F5 . . . . .")
-.var L4 = pattern(LEAD, "D#5 . . . . . . . ~C#5 . . . ~C5 . . .")
-.var L5 = pattern(LEAD, "C5 . . . . . ~D#5 . . . ~G#5 . . . . .")
-.var L6 = pattern(LEAD, "G5 . . . . . . . . . . . ~D#5 . . .")
-.var L7 = pattern(LEAD, "F5 . . . . . ~D#5 . . . ~A#4 . . . . .")
-.var L8 = pattern(LEAD, "A#4 . . . . . . . ~G4 . . . ~A#4 . . .")
+.var L1 = pattern(LEAD, "C5 . . . . . G#4 . . . . . A#4 . . .")
+.var L2 = pattern(LEAD, "C5 . . . . . . . . . . . F5 . . .")
+.var L3 = pattern(LEAD, "F5 . . . . . D#5 . . . . . C#5 . . .")
+.var L4 = pattern(LEAD, "G#4 . . . . . . . . . . . C#5 . . .")
+.var L5 = pattern(LEAD, "C5 . . . . . D#5 . . . . . C5 . . .")
+.var L6 = pattern(LEAD, "G#4 . . . . . . . . . . . G#4 . . .")
+.var L7 = pattern(LEAD, "A#4 . . . . . G4 . . . . . A#4 . . .")
+.var L8 = pattern(LEAD, "D#5 . . . . . . . ~A#4 . . . . . . .")
 
 .for (var p = 0; p < pats.size(); p++) {
         pat: .byte patIns.get(p)
@@ -536,20 +563,19 @@ patHi:  .fill pats.size(), >(patData + i * 17)
 order1: .byte __, __, K4, K8, OFF,  KB, KB, KB, KF, KB, KF, BR, BR,  KB, KB, KB, KF, KB, KB, KB, KF
 order2: .byte __, __, D1, D2, BU,   A1, A1, A2, A2, A3, A3, A4, A4,  A1, A1, A2, A2, A3, A3, A4, A4
 order3: .byte __, TY, __, __, CR,   X2, H1, H1, H1, H2, HF, HO, BD,  X2, H2, H2, HF, H2, H2, H2, HF
-order4: .byte __, __, __, __, L0,   LX, __, __, __, __, __, __, __,  L1, L2, L3, L4, L5, L6, L7, L8
-order5: .byte __, __, __, __, __,   E1, E1, E2, E2, E3, E3, E4, E4,  E1, E1, E2, E2, E3, E3, E4, E4
-order6: .byte __, __, D1, D2, PO,   P1, __, P2, __, P3, __, P4, __,  P1, __, P2, __, P3, __, P4, __
+order4: .byte __, __, __, __, L0,   P1, __, P2, __, P3, __, P4, __,  L1, L2, L3, L4, L5, L6, L7, L8
+order5: .byte __, __, D1, D2, PO,   KB, KB, KB, KF, KB, KF, P5, __,  KB, KB, KB, KF, KB, KB, KB, KF
+order6: .byte __, __, __, __, __,   E1, E1, E2, E2, E3, E3, E4, E4,  E1, E1, E2, E2, E3, E3, E4, E4
 root:   .byte 0, 0, 0, 0, 0,        0, 0, 8, 8, 3, 3, 10, 10,        0, 0, 8, 8, 3, 3, 10, 10
 orderLo: .byte <order1, <order2, <order3, <order4, <order5, <order6
 orderHi: .byte >order1, >order2, >order3, >order4, >order5, >order6
 // filter cutoff at the start of each bar; it moves in a straight line to the next
-.var c1 = List().add($10,$10,$08,$18,$30,  $10,$18,$20,$28,$30,$38,$20,$48,  $48,$40,$48,$50,$58,$60,$68,$78,  $10)
-.var c2 = List().add($10,$10,$10,$20,$30,  $28,$2c,$30,$34,$38,$3c,$40,$48,  $50,$54,$58,$60,$68,$70,$78,$80,  $28)
-// SID 2 sits behind SID 1 until the lead arrives (low-pass + volume)
+.var c1 = List().add($08,$08,$06,$10,$20,  $0c,$10,$14,$18,$1c,$20,$10,$28,  $20,$24,$26,$28,$2a,$2c,$30,$34,  $0c)
+.var c2 = List().add($08,$08,$08,$12,$20,  $14,$18,$1a,$1c,$1e,$20,$18,$38,  $28,$2a,$2c,$2e,$30,$32,$34,$38,  $14)
+// SID 2 sits behind SID 1 in the opening (low-pass + volume)
 vol2:   .fill 4, $1a
         .byte $1f
-        .byte $18, $18, $19, $19, $19, $19, $1b, $1d
-        .fill 8, $1d
+        .fill 16, $1f
 cut1:   .fill SONG_END, c1.get(i)
 cut2:   .fill SONG_END, c2.get(i)
 cut1Lo: .fill SONG_END, <((c1.get(i + 1) - c1.get(i)) * 16)
@@ -559,16 +585,14 @@ cut2Hi: .fill SONG_END, >((c2.get(i + 1) - c2.get(i)) * 16)
 .print "music: " + (* - musicInit) + " bytes"
 
 // ---------------------------------------------------------------- variables
-* = $9000 "Music variables" virtual
+.align $100
+* = * "Music variables" virtual
 freqLo: .fill 84, 0
 freqHi: .fill 84, 0
 mVars:
 mBar:   .byte 0
 mRow:   .byte 0
 mReady: .byte 0
-mJob:   .byte 0
-mJobLate: .byte 0
-mCount: .byte 0
 mTmp:   .byte 0
 mTmp2:  .byte 0
 mLfo:   .byte 0
@@ -588,6 +612,7 @@ mGate:  .fill 6, 0
 mMask:  .fill 6, 0
 mWidth: .fill 6, 0
 mDepth: .fill 6, 0
+mAge:   .fill 6, 0
 mGlide: .fill 6, 0
 mLo:    .fill 6, 0
 mHi:    .fill 6, 0

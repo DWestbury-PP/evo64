@@ -20,5 +20,5 @@ data = open(raw, "rb").read(); os.remove(raw)
 ch = struct.unpack("<H", data[22:24])[0]
 pcm = data[44:44 + int(seconds * 48000) * ch * 2]
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", "48000", "-ac", str(ch), "-i", "-",
-                "-af", "volume=5dB", out], input=pcm, check=True)
+                "-af", "volume=3dB", out], input=pcm, check=True)
 print(f"{out}: {len(pcm) / ch / 96000:.1f}s")

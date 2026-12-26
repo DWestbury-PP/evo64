@@ -24,6 +24,8 @@ Set `VICE_BIN` to your `x64sc` (3.10 or later) if it is not on your PATH. The to
 |---|---|
 | `tools/stability.py ntsc` | Checks that the raster code starts on the same cycle every frame |
 | `tools/shots.py out ntsc 3,8,12` | Screenshots at given times, in emulated seconds |
+| `tools/check_boot.py` | Checks that the cartridge unpacks to exactly the assembled program |
+| `tools/check_tune.py` | Plays the tune in a 6502 emulator and checks every note against key and chord (needs `pip install py65`) |
 | `tools/budget.py ntsc` | Measures the CPU cycles each scene uses per frame |
 | `tools/record.py out.wav c64c` | Records the soundtrack (needs ffmpeg) |
 | `tools/film.py out.mp4 c64c 640` | Records every frame to a video (needs ffmpeg) |
@@ -37,7 +39,10 @@ border, background and one mode register. Spare cycles copy the next frame's val
 
 `src/music.asm` is the music player and the tune, with patterns written as text. It follows the same beat clock
 as the pictures, so the tempo is 125 BPM on PAL and NTSC. SID 1 is a complete arrangement for mono machines;
-SID 2 adds the lead, pad and echo when a stereo pair is detected.
+SID 2 adds the lead, pad and echo, and doubles kick and bass, when a stereo pair is detected.
 
-`src/logo.txt` is the logo as editable pixel art. It was drawn from the EVO64 brand fonts (Conthrax and
+`tools/pack.py` compresses the program and `src/cart.asm` unpacks it.
+
+`src/logo.txt` is the logo as editable pixel art: `#` is drawn with characters, `+` is light blue edge shading
+drawn with 32 multiplexed hires sprites. While they show, the raster code skips the lines around the logo. It was drawn from the EVO64 brand fonts (Conthrax and
 MicrogrammaD). The fonts are licensed separately, so they are not included and are not needed to build.

@@ -15,6 +15,7 @@ assemble() {
   grep 'bytes' build/assemble.log || true
 }
 assemble src/main.asm -odir ../build -o build/demo.prg -symbolfile "$@"
+python3 tools/pack.py build/demo.prg build/demo.pack
 assemble src/cart.asm -odir ../build -binfile -o build/evo64-demo.bin
 [ "$(wc -c < build/evo64-demo.bin)" -eq 16384 ] || { echo "cartridge image is not 16384 bytes" >&2; exit 1; }
 echo "built build/evo64-demo.bin"
