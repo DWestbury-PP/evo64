@@ -1,5 +1,7 @@
 # EVO64 Demo
 
+![Six scenes from the demo](../image-gallery/EVO64-Demo.png)
+
 A 16K cartridge demo for the EVO64's onboard multi-ROM, written in 6510 assembly.
 It detects the video chip (PAL, NTSC, old NTSC, PAL-N) and the SIDs it is running on.
 
@@ -20,6 +22,8 @@ To watch it in [VICE](https://vice-emu.sourceforge.io/) with two SIDs:
 
     x64sc -sidextra 1 -sid2address 0xD420 -cart16 build/evo64-demo.bin
 
+To start at a later scene while you work on it, see "Testing with VICE" in [docs/lessons.md](docs/lessons.md).
+
 ## Test tools
 
 Set `VICE_BIN` to your `x64sc` (3.10 or later) if it is not on your PATH. The tools run VICE without a window.
@@ -38,6 +42,12 @@ Set `VICE_BIN` to your `x64sc` (3.10 or later) if it is not on your PATH. The to
 | `tools/film.py out.mp4 c64c 640` | Records every frame to a video (needs ffmpeg) |
 
 Models: `c64c` (PAL), `ntsc`, `oldntsc`, `drean`.
+
+## Join in
+
+Read the code, borrow from it, change it. Bug reports, ideas and pull requests are welcome, and so are reports from
+real machines: which VIC-II, which SIDs, what you saw and heard. [docs/lessons.md](docs/lessons.md) collects what we
+learned, including the traps.
 
 ## How it works
 
