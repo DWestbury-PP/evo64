@@ -12,6 +12,7 @@
 .const LINES   = 212
 .const CENTER  = 98             // table index of the line everything grows from
 .const REACH   = 60             // how far the stripes can travel from CENTER
+.const BAND_MIN = 28             // smallest blue band while the stripes bounce
 .const WOBBLE_TOP = 56          // raster lines around the boot text
 .const WOBBLE_END = 112
 .const TEXTTOP = 200            // raster line where the text area begins
@@ -64,6 +65,9 @@ hum:     .byte 0
 typed:   .byte 0
 sid2:    .byte 0
 tmp:     .byte 0
+lastBand: .byte 0
+voices:  .byte 0                // 3, or 6 with a second SID in stereo
+mp:      .word 0                // music pointer
 state:   .byte 0
 zpEnd:
 
@@ -88,6 +92,12 @@ start:  sei
         jsr detectSids
         jsr makeTables
         jsr bootScreen
+        ldx cpl                 // only 63-cycle machines have the PAL clock
+        lda #0
+        cpx #63
+        beq !+
+        lda #12
+!:      jsr musicInit
 
         lda #<KERNEL1
         ldx #>KERNEL1
@@ -331,6 +341,14 @@ burst:  lda beat
         tax
         lda burstTo, x
         tax
+        bmi !+
+        cpx lastBand            // everything inside the old band is blue already
+        bcc !+
+        ldy lastBand
+        cpy #BAND_MIN
+        stx lastBand
+        bcs drawOuterStripes
+!:      stx lastBand
         jmp drawStripes
 
 // 7. on show: stripes bounce with the beat, the machine introduces itself
@@ -341,7 +359,7 @@ showtime:
         tax
         lda bounce, x
         tax
-        jsr drawStripes
+        jsr drawOuterStripes
         ldx typed
         cpx #40
         bcs !+
@@ -359,6 +377,15 @@ column: lda videoText, x
         inc typed
 !:      rts
 
+// The same, for a blue band that is known to be at least BAND_MIN high
+drawOuterStripes:
+        txa
+        eor #$ff
+        sec
+        adc #64
+        tax
+        jmp eachLine + BAND_MIN * 18    // 18 bytes of code per step
+
 // Paint the stripes mirrored around CENTER. X = height of the blue band, negative while hidden
 drawStripes:
         stx tmp
@@ -368,6 +395,7 @@ drawStripes:
         clc
         adc #64
         tax
+eachLine:
         .for (var d = 0; d <= REACH; d++) {
                 lda stripeProfile + d, x
                 sta STRIPE + CENTER + d
@@ -421,6 +449,7 @@ nextKernel:
 nmi:    rti
 
 advance:
+        jsr musicPlay           // before the clock moves: pictures need a frame to appear
         inc frames
         lda fracLo
         clc
@@ -626,6 +655,8 @@ videoName: .byte 0, 13, 26, 39
 // Second SID: start a sawtooth on SID 2, then freeze SID 1. In dual-mono mode
 // the freeze reaches both chips, in stereo SID 2 keeps running.
 detectSids:
+        lda #3
+        sta voices
         ldx #$18
         lda #0
 !:      sta $d400, x
@@ -648,7 +679,9 @@ detectSids:
         dey
         bne !-
         beq model1
-stereo: jsr sidModel2
+stereo: lda #6
+        sta voices
+        jsr sidModel2
         ldx #0
 !:      lda stereoText, x
         sta sidText + 20, x
@@ -818,7 +851,7 @@ models:     .text "85806581 SID"
 
 sine:       .fill 256, round(15.5 + 15.5 * sin(toRadians(i * 360 * 3 / 256)) * (0.65 + 0.35 * sin(toRadians(i * 360 * 5 / 256))))
 collapseTo: .fill 64, 2 + round((LINES - CENTER - 2) * pow(max(0, 1 - i / 48), 2.2))
-burstTo:    .fill 128, min(38, round(-20 + 50 * (1 - pow(1 - i / 127, 3) * cos(i / 127 * PI * 1.5))))
+burstTo:    .fill 128, min(38, round(-16 + 46 * (1 - pow(1 - i / 127, 3) * cos(i / 127 * PI * 1.5))))
 bounce:     .fill 64, 30 + round(6 * pow(1 - i / 63, 3) * sin(min(1, i / 6) * PI / 2))
 
 // distance from the leading edge -> colour: blue inside, badge stripes, white rim
@@ -838,3 +871,7 @@ logoCharData: .fill logoChars.getSize(), logoChars.get(i)
 .errorif * > $2000, "main code runs into the charset"
 .print "main: " + (* - start) + " bytes"
 .label wobbleSum = $3f00
+
+* = $2800 "Music"
+#import "music.asm"
+.errorif patHi > $3000, "music runs into the tables"

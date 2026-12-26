@@ -3,7 +3,7 @@
 A 16K cartridge demo for the EVO64's onboard multi-ROM, written in 6510 assembly.
 It detects the video chip (PAL, NTSC, old NTSC, PAL-N) and the SIDs it is running on.
 
-**Status:** the opening sequence works. Music, further parts and the menu are still to come.
+**Status:** the opening sequence works, with a dual-SID soundtrack. Further parts and the menu are still to come.
 
 ## Build
 
@@ -24,6 +24,8 @@ Set `VICE_BIN` to your `x64sc` (3.10 or later) if it is not on your PATH. The to
 |---|---|
 | `tools/stability.py ntsc` | Checks that the raster code starts on the same cycle every frame |
 | `tools/shots.py out ntsc 3,8,12` | Screenshots at given times, in emulated seconds |
+| `tools/budget.py ntsc` | Measures the CPU cycles each scene uses per frame |
+| `tools/record.py out.wav c64c` | Records the soundtrack (needs ffmpeg) |
 | `tools/film.py out.mp4 c64c 640` | Records every frame to a video (needs ffmpeg) |
 
 Models: `c64c` (PAL), `ntsc`, `oldntsc`, `drean`.
@@ -32,6 +34,10 @@ Models: `c64c` (PAL), `ntsc`, `oldntsc`, `drean`.
 
 `src/main.asm` generates its raster code at startup for the line length it measures. Each line sets the
 border, background and one mode register. Spare cycles copy the next frame's values into the code.
+
+`src/music.asm` is the music player and the tune, with patterns written as text. It follows the same beat clock
+as the pictures, so the tempo is 125 BPM on PAL and NTSC. SID 1 is a complete arrangement for mono machines;
+SID 2 adds the lead, pad and echo when a stereo pair is detected.
 
 `src/logo.txt` is the logo as editable pixel art. It was drawn from the EVO64 brand fonts (Conthrax and
 MicrogrammaD). The fonts are licensed separately, so they are not included and are not needed to build.
