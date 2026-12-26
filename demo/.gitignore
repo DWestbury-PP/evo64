@@ -1,0 +1,5 @@
+# generated output, recordings and experiments stay local
+/build/
+/work/
+*.sym
+.source.txt

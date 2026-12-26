@@ -52,6 +52,27 @@ Community-contributed 3D printing files organized by creator:
 ### Interactive BOMs (`/ibom-html/`)
 - Interactive HTML bill of materials for easy component identification
 
+### EVO64 Demo (`/demo/`)
+- A 16K cartridge demo in 6510 assembly, with full source code and tools - see [below](#the-evo64-demo)
+
+---
+
+## The EVO64 Demo
+
+![Six scenes from the EVO64 demo](image-gallery/EVO64-Demo.png)
+
+A two-minute show for the EVO64, written entirely in 6510 assembly and packed into a single 16K cartridge ROM. It has a
+dual-SID soundtrack, runs on PAL and NTSC, and shows off ClearVideo64, Multi-SID, Multi-ROM and the optional tube
+preamps. It ends in an interactive menu with a SID listening test and a guide to tuning your picture.
+
+**Want to run it?** Download the ready-made ROM image, [`evo64-demo.bin`](demo/evo64-demo.bin), and add it to a 16K
+cartridge slot of your own EPROM. The [ROM Management guide](documentation/EVO64%20ROM%20Management.pdf) shows how. The demo works in the VICE
+emulator, but has not been tested on real hardware yet.
+
+**Curious how it works? Come and have a look.** The complete source, the build script and the test tools are in
+[`/demo/`](demo/README.md), and [what we learned along the way](demo/docs/lessons.md) is written up too. Whether you want
+to study it, change it or build your own, every EVO64 enthusiast is welcome. Ideas, bug reports and pull requests are too.
+
 ---
 
 ## Getting Started
@@ -130,6 +151,7 @@ evo64/
 │   ├── LCD Mounts/            # Display mounting hardware
 │   ├── MSM Mounts/            # Multi Switch Module mounts
 │   └── [Various creators]/    # Organized by contributor
+├── demo/                      # 16K cartridge demo: source code and tools
 ├── documentation/             # Technical documentation and guides
 ├── ibom-html/                 # Interactive bill of materials
 ├── image-gallery/             # Project photos and showcase images
