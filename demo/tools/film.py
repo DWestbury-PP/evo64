@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Record every frame of the cartridge to an MP4 (needs ffmpeg).
 usage: film.py OUT.mp4 MODEL FRAMES [extra x64sc args]
-Set AUDIO to a 48 kHz recording that starts at power-on to add sound in sync."""
+Set SKIP to leave out the first frames, and AUDIO to a 48 kHz recording that starts at power-on to add sound in sync."""
 import os, re, shutil, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from vice import Vice
@@ -9,12 +9,13 @@ HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FPS = {"c64c": "50.125", "ntsc": "59.826", "oldntsc": "60.99", "drean": "50.46"}
 CLOCK = {"c64c": 985248, "ntsc": 1022730, "oldntsc": 1022730, "drean": 1023440}
 out, model, n, *extra = sys.argv[1:]; n = int(n)
-addr = re.search(r"label kernelDone=\$(\w+)", open(f"{HERE}/build/main.sym").read())[1].zfill(4)
+addr = re.search(r"label advance=\$(\w+)", open(f"{HERE}/build/main.sym").read())[1].zfill(4)
 tmp = tempfile.mkdtemp()
 with open(os.devnull, "w") as log:
     v = Vice(["-model", model, *extra, "-cart16", f"{HERE}/build/evo64-demo.bin"], log)
-    time.sleep(1); v.cmd("r", f"break exec {addr}")
+    time.sleep(1); v.cmd("r", f"break exec {addr}", *([f"ignore 1 {hex(int(os.environ['SKIP']))[2:]}"] if "SKIP" in os.environ else []))
     t0 = time.time()
+    v.sock.settimeout(4 + int(os.environ.get('SKIP', 0)) / 25)
     for k in range(n):
         buf = b""
         while not re.search(rb"Stop on.*\(C:\$[0-9a-f]{4}\) $", buf, re.S): buf += v.sock.recv(4096)

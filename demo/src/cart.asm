@@ -22,7 +22,7 @@ cold:   sei
         sta $d011
         lda #0
         sta $d020
-        ldx #>($c000 - RUN)                     // clear RAM: the packed data skips long runs of zeros
+        ldx #>($d000 - RUN)                     // clear RAM: the packed data skips long runs of zeros
         ldy #0
         sty dst
         lda #>RUN
@@ -34,7 +34,14 @@ cold:   sei
         inc dst + 1
         dex
         bne !-
-        ldx #0
+        lda dst + 1                             // then from $e000, leaving out the I/O area
+        beq cleared
+        lda #$e0
+        sta dst + 1
+        ldx #$20
+        tya
+        beq !-
+cleared: ldx #0
 !:      lda unpackCode, x
         sta UNPACK, x
         inx

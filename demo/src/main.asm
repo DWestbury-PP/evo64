@@ -81,6 +81,24 @@ orderTab: .byte 0               // 0, or 6 for the mono arrangement
 cutAdd:  .word 0                // filter offset per SID: a 6581 needs more
 mp:      .word 0                // music pointer
 state:   .byte 0
+fresh:   .byte 0                // first frame of a scene
+flash:   .byte 0
+posLo:   .byte 0
+posHi:   .byte 0
+tmp1:    .byte 0                // tmp1 and tmp2 also form a pointer
+tmp2:    .byte 0
+wrapFix: .byte 0
+budget:  .byte 0
+scrollPos: .word 0
+scrollOff: .byte 0
+scrollFirst: .byte 0
+splitOn: .byte 0
+v11:     .byte 0                // VIC registers for the next frame of a light scene
+v16:     .byte 0
+v18:     .byte 0
+v21:     .byte 0
+v22:     .byte 0
+v23:     .byte 0
 zpEnd:
 
 
@@ -163,6 +181,15 @@ start:  sei
         ldx #HIDE11
         jsr makeKernel
 
+        // for tests: build with :from=BEAT :state=SCENE to start there
+.if (cmdLineVars.containsKey("from")) {
+        sei
+        lda #cmdLineVars.get("from").asNumber()
+        sta beat
+        lda #cmdLineVars.get("state").asNumber()
+        sta state
+        cli
+}
 // ---------------------------------------------------------------- timeline
 main:   lda frames
 !:      cmp frames
@@ -172,6 +199,7 @@ main:   lda frames
         cmp cueBeat, x
         bcc !+
         inc state
+        inc fresh
         inx
 !:      txa
         asl
@@ -183,8 +211,8 @@ main:   lda frames
 go:     jsr $ffff
         jmp main
 
-cueBeat: .byte 4, 8, 16, 17, 18, 20, 255
-scenes:  .word cursor, typing, wobble, collapse, handover, burst, showtime
+cueBeat: .byte 4, 8, 16, 17, 18, 20, 52, 255
+scenes:  .word cursor, typing, wobble, collapse, handover, burst, showtime, finale
 
 // 1. READY. and a blinking cursor
 cursor: lda frac
@@ -1121,4 +1149,7 @@ logoMap:      .import binary "../build/logo_map.bin"
         .import binary "../build/logo_sprites.bin"
 * = $9000 "Music"              // above both kernels, which end below $8c00
 #import "music.asm"
+* = $a000 "Scenes"
+#import "scenes.asm"
+.errorif * > $d000, "scenes run into the I/O area"
 
