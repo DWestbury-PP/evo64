@@ -9,7 +9,7 @@ if [ -z "${KICKASS:-}" ] || [ ! -f "$KICKASS" ]; then
   echo "Set KICKASS to your KickAss.jar (http://theweb.dk/KickAssembler)" >&2; exit 1
 fi
 mkdir -p build
-python3 tools/mklogo.py build
+python3 tools/mklogo.py src/logo.txt build
 assemble() {
   if ! "$JAVA" -jar "$KICKASS" "$@" > build/assemble.log; then cat build/assemble.log >&2; exit 1; fi
   grep 'bytes' build/assemble.log || true

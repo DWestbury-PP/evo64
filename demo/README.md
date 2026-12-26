@@ -32,3 +32,6 @@ Models: `c64c` (PAL), `ntsc`, `oldntsc`, `drean`.
 
 `src/main.asm` generates its raster code at startup for the line length it measures. Each line sets the
 border, background and one mode register. Spare cycles copy the next frame's values into the code.
+
+`src/logo.txt` is the logo as editable pixel art. It was drawn from the EVO64 brand fonts (Conthrax and
+MicrogrammaD). The fonts are licensed separately, so they are not included and are not needed to build.
