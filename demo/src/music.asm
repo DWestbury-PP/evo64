@@ -10,7 +10,7 @@
 // Variables beat, frac, voices and mp (pointer) live in the main program.
 
 .const SONG_LOOP = 5            // bar the song returns to
-.const SONG_END  = 21
+.const SONG_END  = 37
 .const PREP = 42                // frac within a step (0-63) where the next step is prepared
 
 // ---------------------------------------------------------------- instruments
@@ -50,8 +50,12 @@
 .eval drums.put("x", instrument($0b, $00, 0, 0, 0, List().add($09,$ff, $81,$ff, $81,$c0, $81,$a0, $81,$90)))
 .var BASS  = instrument($06, $c8, 5, 6, 0, List().add($09,$70, $81,$70, $41,0))
 .eval        instrument($04, $a8, 5, 0, 0, List().add($09,$70, $81,$70, $21,0))   // the same on SID 2
+.var SUB   = instrument($97, $a9, 0, 4, 0, List().add($09,0, $41,0))                 // long notes
 .var ARP   = instrument($00, $98, 5, 5, 0, List().add($09,1, $41,1, $41,1, $41,0, $11,0))
 .var ECHO  = instrument($00, $58, 5, 5, 0, List().add($09,1, $41,1, $11,1, $11,0))
+.var ARP2  = instrument($00, $68, 5, 5, 0, List().add($09,1, $41,1, $11,1, $11,0))   // behind the theme
+.var HARM  = instrument($00, $59, 0, 4, 1, List().add($09,1, $41,1, $41,0))
+.var SOFT  = instrument($28, $69, 0, 7, 1, List().add($09,0, $41,0))
 .var LEAD  = instrument($08, $a9, 0, 6, 1, List().add($09,1, $41,1, $41,1, $41,0))
 .var PAD   = instrument($a0, $6a, 0, 5, 0, List().add($41,0))
 .var DRONE = instrument($c9, $a8, 0, 4, 1, List().add($41,0))
@@ -341,11 +345,19 @@ sweep:                          // filter automation, once per step
 // Fetch the next step for voices X to 0. A note that is about to be
 // retriggered is silenced now, so its envelope starts cleanly.
 prepare:
-!next:  lda mBar
+!next:  stx mTmp
+        cpx #1
+        bne !+
+        lda voices              // mono: the arpeggio voice also carries the theme
+        cmp #6
+        beq !+
+        ldx #6
+!:      lda mBar
         clc
         adc orderLo, x
         sta mp
         lda orderHi, x
+        ldx mTmp
         adc #0
         sta mp + 1
         ldy #0
@@ -396,8 +408,10 @@ trigger:                        // start the prepared step on voices X to 0
         tay                     // drum: brings its own instrument and pitch
         bpl !start+
 !note:  ldy mInst, x
-        cpy #BASS               // the bass follows the chord
-        bne !+
+        cpy #BASS               // all three bass sounds follow the chord
+        bcc !+
+        cpy #SUB + 1
+        bcs !+
         ldy mBar
         clc
         adc root, y
@@ -498,9 +512,11 @@ tabPitch: .fill tPitch.size(), tPitch.get(i)
         .return pattern(ins, s)
 }
 .var FM = List().add("F4","C5","G#4")
-.var DB = List().add("F4","C#5","G#4")
+.var DB = List().add("F4","C5","G#4")           // with the bass on C#: C# major 7
 .var AB = List().add("D#4","C5","G#4")
 .var EB = List().add("D#4","A#4","G4")
+.var BB = List().add("F4","C#5","A#4")
+.var CM = List().add("E4","C5","G4")            // the E natural pulls back to F
 
 .var __ = pattern(0, ". . . . . . . . . . . . . . . .")
 // SID 1: kick and bass (written in F, moved to the chord by the root table)
@@ -519,36 +535,56 @@ tabPitch: .fill tPitch.size(), tPitch.get(i)
 .var HO = pattern(0, "x . . . . . o . . . o . . . o .")
 .var CR = pattern(0, "- . . . . . . . x . . . . . c c")
 .var X2 = pattern(0, "x . o h c . o . h h o h c . o h")
-// SID 1: arpeggio
-.var A1 = arp(ARP, FM, 0)
-.var A2 = arp(ARP, DB, 0)
-.var A3 = arp(ARP, AB, 0)
-.var A4 = arp(ARP, EB, 0)
+.var KW = pattern(BASS, "k . F1 F1 k . C2 F1 k . F1 F2 k . C2 F1")
+.var LB = pattern(SUB, "F1 . . . . . . . . . . . . . . .")
+.var CQ = pattern(0, "c . . . c . . . c . . . c . . .")
+// SID 1: arpeggio, full and behind the theme, and its echo on SID 2
+.var chords = List().add(FM, DB, AB, EB, BB, CM)
+.var A = List()
+.var B = List()
+.var E = List()
+.for (var i = 0; i < 6; i++) {
+        .eval A.add(arp(ARP, chords.get(i), 0))
+        .eval B.add(arp(ARP2, chords.get(i), 0))
+        .eval E.add(arp(ECHO, chords.get(i), 2))
+}
 .var D1 = pattern(DRONE, "F1 . . . . . . . . . . . . . . .")
 .var D2 = pattern(DRONE, ". . . . . . . . ~C2 . . . . . . .")
 .var BU = pattern(ARP, "- . . . . . . . C4 F4 G4 G#4 C5 F5 G5 C6")
-// SID 2: echo
-.var E1 = arp(ECHO, FM, 2)
-.var E2 = arp(ECHO, DB, 2)
-.var E3 = arp(ECHO, AB, 2)
-.var E4 = arp(ECHO, EB, 2)
 // SID 2: pad
 .var P1 = pattern(PAD, "G#3 . . . . . . . . . . . . . . .")
-.var P2 = pattern(PAD, "C#4 . . . . . . . . . . . . . . .")
-.var P3 = pattern(PAD, "C4 . . . . . . . . . . . . . . .")
-.var P4 = pattern(PAD, "A#3 . . . . . . . . . . . . . . .")
-.var P5 = pattern(PAD, "D#4 . . . . . . . . . . . . . . .")
+.var P2 = pattern(PAD, "F3 . . . . . . . . . . . . . . .")
+.var P3 = pattern(PAD, "G3 . . . . . . . . . . . . . . .")
+.var P4 = pattern(PAD, "C4 . . . . . . . . . . . . . . .")
+.var P5 = pattern(PAD, "A#3 . . . . . . . . . . . . . . .")
+.var P6 = pattern(PAD, "E3 . . . . . . . . . . . . . . .")
 .var PO = pattern(PAD, "- . . . . . . . C4 . . . . . . .")
-// SID 2: lead
 .var L0 = pattern(LEAD, "- . . . . . . . F3 . ~C5 . . . . .")
-.var L1 = pattern(LEAD, "C5 . . . . . G#4 . . . . . A#4 . . .")
-.var L2 = pattern(LEAD, "C5 . . . . . . . . . . . F5 . . .")
-.var L3 = pattern(LEAD, "F5 . . . . . D#5 . . . . . C#5 . . .")
-.var L4 = pattern(LEAD, "G#4 . . . . . . . . . . . C#5 . . .")
-.var L5 = pattern(LEAD, "C5 . . . . . D#5 . . . . . C5 . . .")
-.var L6 = pattern(LEAD, "G#4 . . . . . . . . . . . G#4 . . .")
-.var L7 = pattern(LEAD, "A#4 . . . . . G4 . . . . . A#4 . . .")
-.var L8 = pattern(LEAD, "D#5 . . . . . . . ~A#4 . . . . . . .")
+// The theme: call, answer, call, climb. Every bar opens with the same 3-3-2 figure
+.function theme(ins) {
+        .var t = List()
+        .eval t.add(pattern(ins, "C5 . . G#4 . . C5 . D#5 . . C#5 . . C5 ."))
+        .eval t.add(pattern(ins, "C5 . . G#4 . . C5 . F5 . . D#5 . . C5 ."))
+        .eval t.add(pattern(ins, "C5 . . G#4 . . C5 . D#5 . . C#5 . . C5 ."))
+        .eval t.add(pattern(ins, "A#4 . . G4 . . A#4 . C5 . . A#4 . . G4 ."))
+        .eval t.add(pattern(ins, "C5 . . G#4 . . C5 . G#5 . . F5 . . D#5 ."))
+        .eval t.add(pattern(ins, "C#5 . . A#4 . . C#5 . F5 . . D#5 . . C#5 ."))
+        .eval t.add(pattern(ins, "C5 . . G4 . . C5 . E5 . . . . . ~G5 ."))
+        .return t
+}
+.var T = theme(LEAD)
+.var S = theme(SOFT)
+// second voice below the theme
+.var H1_ = pattern(HARM, "G#4 . . F4 . . G#4 . C5 . . A#4 . . G#4 .")
+.var H2_ = pattern(HARM, "G#4 . . F4 . . G#4 . C#5 . . C5 . . G#4 .")
+.var H4_ = pattern(HARM, "G4 . . D#4 . . G4 . G#4 . . G4 . . D#4 .")
+.var H6_ = pattern(HARM, "G#4 . . F4 . . G#4 . F5 . . C#5 . . C5 .")
+.var H7_ = pattern(HARM, "A#4 . . F4 . . A#4 . C#5 . . C5 . . A#4 .")
+.var H8_ = pattern(HARM, "G4 . . E4 . . G4 . C5 . . . . . E5 .")
+.var H3_ = pattern(HARM, "G#4 . . D#4 . . G#4 . C5 . . A#4 . . G#4 .")
+// the call alone, for the breakdown
+.var Q1 = pattern(SOFT, "C5 . . G#4 . . C5 . D#5 . . . . . . .")
+.var Q2 = pattern(SOFT, "A#4 . . G4 . . A#4 . D#5 . . . . . . .")
 
 .for (var p = 0; p < pats.size(); p++) {
         pat: .byte patIns.get(p)
@@ -559,23 +595,73 @@ patLo:  .fill pats.size(), <(patData + i * 17)
 patHi:  .fill pats.size(), >(patData + i * 17)
 
 // ---------------------------------------------------------------- song, one entry per bar
-// bars 0-4 follow the opening: cursor, typing, wobble x2, collapse and burst
-order1: .byte __, __, K4, K8, OFF,  KB, KB, KB, KF, KB, KF, BR, BR,  KB, KB, KB, KF, KB, KB, KB, KF
-order2: .byte __, __, D1, D2, BU,   A1, A1, A2, A2, A3, A3, A4, A4,  A1, A1, A2, A2, A3, A3, A4, A4
-order3: .byte __, TY, __, __, CR,   X2, H1, H1, H1, H2, HF, HO, BD,  X2, H2, H2, HF, H2, H2, H2, HF
-order4: .byte __, __, __, __, L0,   P1, __, P2, __, P3, __, P4, __,  L1, L2, L3, L4, L5, L6, L7, L8
-order5: .byte __, __, D1, D2, PO,   KB, KB, KB, KF, KB, KF, P5, __,  KB, KB, KB, KF, KB, KB, KB, KF
-order6: .byte __, __, __, __, __,   E1, E1, E2, E2, E3, E3, E4, E4,  E1, E1, E2, E2, E3, E3, E4, E4
-root:   .byte 0, 0, 0, 0, 0,        0, 0, 8, 8, 3, 3, 10, 10,        0, 0, 8, 8, 3, 3, 10, 10
-orderLo: .byte <order1, <order2, <order3, <order4, <order5, <order6
-orderHi: .byte >order1, >order2, >order3, >order4, >order5, >order6
+// bars 0-4 follow the opening: cursor, typing, wobble x2, collapse and burst. Then:
+//   5  groove     9  arpeggio     13  theme, softly     21  breakdown     25  theme, full     33  out
+.function a(i) .return A.get(i)
+.function b(i) .return B.get(i)
+.function e(i) .return E.get(i)
+.function t(i) .return T.get(i)
+.function s(i) .return S.get(i)
+order1: .byte __, __, K4, K8, OFF
+        .byte KB, KW, KB, KF,  KB, KW, KB, KF
+        .byte KB, KW, KB, KW, KB, KW, KB, KF
+        .byte LB, LB, LB, LB
+        .byte KB, KW, KB, KW, KB, KW, KB, KF
+        .byte KB, KW, KB, KF
+order2: .byte __, __, D1, D2, BU
+        .byte __, __, __, __,  a(0), a(0), a(1), a(3)
+        .byte b(0), b(1), b(2), b(3), b(0), b(1), b(4), b(5)
+        .byte b(1), b(3), a(0), a(5)
+        .byte b(0), b(1), b(2), b(3), b(0), b(1), b(4), b(5)
+        .byte a(0), a(0), a(1), a(5)
+order3: .byte __, TY, __, __, CR
+        .byte X2, H1, H1, H1,  H2, H2, H2, HF
+        .byte X2, H2, H2, H2, H2, H2, H2, HF
+        .byte HO, __, CQ, BD
+        .byte X2, H2, H2, HF, H2, H2, H2, HF
+        .byte X2, H1, H1, HF
+order4: .byte __, __, __, __, L0
+        .byte P1, __, P2, P3,  P1, __, P2, P3
+        .byte s(0), s(1), s(2), s(3), s(0), s(4), s(5), s(6)
+        .byte Q1, Q2, Q1, s(6)
+        .byte t(0), t(1), t(2), t(3), t(0), t(4), t(5), t(6)
+        .byte P1, __, P2, P6
+order5: .byte __, __, D1, D2, PO
+        .byte KB, KW, KB, KF,  KB, KW, KB, KF
+        .byte KB, KW, KB, KW, KB, KW, KB, KF
+        .byte P2, P3, P1, P6
+        .byte KB, KW, KB, KW, KB, KW, KB, KF
+        .byte KB, KW, KB, KF
+order6: .byte __, __, __, __, __
+        .byte __, __, __, __,  e(0), e(0), e(1), e(3)
+        .byte e(0), e(1), e(2), e(3), e(0), e(1), e(4), e(5)
+        .byte e(1), e(3), e(0), e(5)
+        .byte H1_, H2_, H3_, H4_, H1_, H6_, H7_, H8_
+        .byte e(0), e(0), e(1), e(5)
+// voice 2 on a mono machine
+mono2:  .byte __, __, D1, D2, BU
+        .byte __, __, __, __,  a(0), a(0), a(1), a(3)
+        .byte s(0), s(1), s(2), s(3), s(0), s(4), s(5), s(6)
+        .byte a(1), a(3), a(0), a(5)
+        .byte t(0), t(1), t(2), t(3), t(0), t(4), t(5), t(6)
+        .byte a(0), a(0), a(1), a(5)
+// bass note of the chord above F:  F 0  C# 8  G# 3  D# 10  A# 5  C 7
+root:   .byte 0, 0, 0, 0, 0
+        .byte 0, 0, 8, 10,  0, 0, 8, 10
+        .byte 0, 8, 3, 10, 0, 8, 5, 7
+        .byte 8, 10, 0, 7
+        .byte 0, 8, 3, 10, 0, 8, 5, 7
+        .byte 0, 0, 8, 7
+orderLo: .byte <order1, <order2, <order3, <order4, <order5, <order6, <mono2
+orderHi: .byte >order1, >order2, >order3, >order4, >order5, >order6, >mono2
 // filter cutoff at the start of each bar; it moves in a straight line to the next
-.var c1 = List().add($08,$08,$06,$10,$20,  $0c,$10,$14,$18,$1c,$20,$10,$28,  $20,$24,$26,$28,$2a,$2c,$30,$34,  $0c)
-.var c2 = List().add($08,$08,$08,$12,$20,  $14,$18,$1a,$1c,$1e,$20,$18,$38,  $28,$2a,$2c,$2e,$30,$32,$34,$38,  $14)
+.var c1 = List().add($08,$08,$06,$10,$20,  $08,$0a,$0c,$0e, $10,$14,$18,$1c,  $18,$1a,$1c,$1e,$20,$22,$24,$20,
+        $0c,$12,$1a,$26,  $28,$2a,$2c,$2e,$30,$32,$34,$36,  $24,$1c,$14,$0c,  $08)
+.var c2 = List().add($08,$08,$08,$12,$20,  $10,$12,$14,$16, $18,$1a,$1c,$1e,  $1c,$1e,$20,$22,$24,$26,$28,$24,
+        $12,$18,$20,$30,  $34,$36,$38,$3a,$3c,$3e,$40,$42,  $28,$20,$18,$12,  $10)
 // SID 2 sits behind SID 1 in the opening (low-pass + volume)
 vol2:   .fill 4, $1a
-        .byte $1f
-        .fill 16, $1f
+        .fill SONG_END - 4, $1f
 cut1:   .fill SONG_END, c1.get(i)
 cut2:   .fill SONG_END, c2.get(i)
 cut1Lo: .fill SONG_END, <((c1.get(i + 1) - c1.get(i)) * 16)

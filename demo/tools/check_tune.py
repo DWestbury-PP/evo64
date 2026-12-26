@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the built music player in a 6502 emulator and check what it really plays:
 every note must be in the key, the bass must play the root of the chord, and long
-notes must not clash. Needs: pip install py65.   usage: check_tune.py [--list]"""
+notes must not clash. Needs: pip install py65.   usage: check_tune.py [--list] [--mono]"""
 import collections, math, os, re, sys
 from py65.devices.mpu6502 import MPU
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -9,7 +9,8 @@ sym = {m[0]: int(m[1], 16) for m in re.findall(r"label (\w+)=\$(\w+)", open(f"{H
 prg = open(f"{HERE}/build/demo.prg", "rb").read()
 NAMES = "C C# D D# E F F# G G# A A# B".split()
 KEY = {5, 7, 8, 10, 0, 1, 3}                          # F minor
-CHORDS = [("Fm", 5, {5, 8, 0}), ("Db", 1, {1, 5, 8}), ("Ab", 8, {8, 0, 3}), ("Eb", 3, {3, 7, 10})]
+CHORDS = {0: ("Fm", 5, {5, 8, 0}), 8: ("Dbmaj7", 1, {1, 5, 8, 0}), 3: ("Ab", 8, {8, 0, 3}),
+          10: ("Eb", 3, {3, 7, 10}), 5: ("Bbm", 10, {10, 1, 5}), 7: ("C", 0, {0, 4, 7})}   # by the song's root table
 VOICES = ["bass", "arp", "drums", "lead", "bass 2", "echo"]
 CLOCK = 985248
 
@@ -25,20 +26,23 @@ def call(name, a=0):
     while cpu.pc != 0xffff: cpu.step()
     return cpu.processorCycles - t
 
-mem[sym["voices"]] = 6
+BARS = sym["orderLo"] - sym["root"]
+mono = "--mono" in sys.argv
+mem[sym["voices"]] = 3 if mono else 6
 call("musicInit")
 step = 65536 * 125 / 60 / 50.125
+notes_off = collections.Counter()
 errors, clashes, notes, worst, clock = collections.Counter(), collections.Counter(), collections.Counter(), 0, 0.0
 listing = collections.OrderedDict()
-for frame in range(int(21 * 4 * 65536 / step)):
+for frame in range(int(BARS * 4 * 65536 / step)):
     mem[sym["frac"]] = int(clock / 256) & 255
     clock += step
     worst = max(worst, call("musicPlay"))
     bar, row = mem[sym["mBar"]], mem[sym["mRow"]]
-    if bar < 5 or bar > 20: continue
-    chord, root, tones = CHORDS[(bar - 5) // 2 % 4]
+    if bar < 5 or bar >= BARS: continue
+    chord, root, tones = CHORDS[mem[sym['root'] + bar]]
     now = {}
-    for v in range(6):
+    for v in range(3 if mono else 6):
         reg = [0xd400, 0xd407, 0xd40e, 0xd420, 0xd427, 0xd42e][v]
         wave, fixed = mem[reg + 4], mem[sym["mFixed"] + v]
         if not wave & 1 or wave & 0x88 or fixed > 1: continue
@@ -49,9 +53,10 @@ for frame in range(int(21 * 4 * 65536 / step)):
         where = f"{VOICES[v]} {NAMES[n % 12]}{n // 12 - 1} over {chord}"
         gliding = mem[sym["mGlide"] + v]
         if abs(m - n) > .12 and not gliding: errors["out of tune: " + where] += 1
-        if n % 12 not in KEY and not gliding: errors["not in F minor: " + where] += 1
-        if v in (0, 4) and mem[sym["mInst"] + v] == mem[sym["mInst"]] and v == 0 and n % 12 != root: errors["bass off the root: " + where] += 1
-        if v in (1, 5) and n % 12 not in tones: errors["not a chord tone: " + where] += 1
+        if n % 12 not in KEY | ({4} if chord == 'C' else set()) - ({3} if chord == 'C' else set()) and not gliding: errors["not in F minor: " + where] += 1
+        if v == 0 and n % 12 not in (root, (root + 7) % 12): errors["bass off root and fifth: " + where] += 1
+        if v == 3 and row in (0, 8) and n % 12 not in tones and not gliding: notes_off[f"{where} on the beat"] += 1
+        if v in (1, 5) and not (mono and v == 1) and not 25 <= bar < 33 and n % 12 not in tones: errors["not a chord tone: " + where] += 1
     for a in now:
         for b in now:
             if a < b and abs(now[a] - now[b]) % 12 in (1, 11): clashes[f"{VOICES[a]} {NAMES[now[a]%12]} against {VOICES[b]} {NAMES[now[b]%12]} over {chord}"] += 1
@@ -60,6 +65,7 @@ if "--list" in sys.argv:
     for k, t in listing.items(): print("bar %2d step %2d  %s" % (*k, t))
 print("frames checked per voice:", {VOICES[v]: n for v, n in sorted(notes.items())}, "| slowest call", worst, "cycles")
 for k, n in clashes.most_common(): print(f"semitone clash, {n} frames: {k}")
+for k, n in notes_off.most_common(6): print(f"tension, {n} frames: {k}")
 for k, n in errors.most_common(12): print(f"WRONG, {n} frames: {k}")
 print("FAIL" if errors else "PASS")
 sys.exit(bool(errors))

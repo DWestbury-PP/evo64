@@ -65,6 +65,7 @@ qField:  .byte 0
 saveLine: .byte 0
 saveField: .byte 0
 logoIn:  .byte 0
+shine:   .byte 0                // sprite column of the glint, 8 or more = none
 zoneOn:  .byte 0                // the logo sprites are showing
 count:   .byte 0
 height:  .byte 0
@@ -75,6 +76,7 @@ sid2:    .byte 0
 tmp:     .byte 0
 lastBand: .byte 0
 voices:  .byte 0                // 3, or 6 with a second SID in stereo
+orderTab: .byte 0               // 0, or 6 for the mono arrangement
 cutAdd:  .word 0                // filter offset per SID: a 6581 needs more
 mp:      .word 0                // music pointer
 state:   .byte 0
@@ -369,7 +371,7 @@ showtime:
         lda zoneOn
         bne !+
         jsr openZone
-!:
+!:      jsr glint
         lda frac
         lsr
         lsr
@@ -403,6 +405,40 @@ drawOuterStripes:
         tax
         jmp eachLine + BAND_MIN * 18    // 18 bytes of code per step
 
+// A glint runs across the logo on the first beat of every second bar: two sprite
+// columns at a time turn white
+glint:  lda beat
+        sec
+        sbc #20
+        and #7
+        beq !+
+        lda #$80                // off to the side
+        bne !set+
+!:      lda frac
+        lsr
+        lsr
+        lsr
+        lsr
+        sec
+        sbc #1
+!set:   sta shine
+        ldx #7
+!:      txa
+        sec
+        sbc shine
+        cmp #2                  // columns shine and shine + 1
+        lda #1
+        bcc !lit+
+        lda #3
+        sta tint, x
+        lda #14
+        bne !put+
+!lit:   sta tint, x
+!put:   sta tint + 8, x
+        dex
+        bpl !-
+        rts
+
 // Cut the logo lines out of kernel 2: from now on it leaves at line ZONE0, three
 // interrupts multiplex the sprites, and it is re-entered at line ZONE1
 openZone:
@@ -427,6 +463,14 @@ openZone:
         sbc #0
         sta zoneBackHi + 1
         inc zoneOn
+        ldx #23                 // until now the logo was plain white
+!:      .for (var r = 4; r < 8; r++) {
+                lda logoColors + r*24, x
+                sta $d800 + (7 + r)*40 + 8, x
+        }
+        dex
+        bpl !-
+        jsr glint
         jsr spritesTop
         lda #$ff
         sta $d015
@@ -444,6 +488,12 @@ leave:  jmp zoneStart
         lda #LOGOTOP - 1 + r * 21     // a sprite appears one line below its Y
         .for (var i = 0; i < 8; i++) sta $d001 + i * 2
 }
+.macro spriteColors(half) {
+        .for (var i = 0; i < 8; i++) {
+                lda tint + half + i
+                sta $d027 + i
+        }
+}
 .macro nextIrq(handler, raster) {
         lda #<handler
         sta $fffe
@@ -456,6 +506,7 @@ leave:  jmp zoneStart
 spritesTop:
         spriteBlock(0)
         spriteRow(0)
+        spriteColors(0)
         rts
 
 // Paint the stripes mirrored around CENTER. X = height of the blue band, negative while hidden
@@ -524,6 +575,7 @@ mux1:   sta zA
 mux2:   sta zA
         stx zX
         spriteBlock(2)
+        spriteColors(8)
         spriteRow(2)
         nextIrq(mux3, LOGOTOP + 48)
         jmp muxDone
@@ -900,12 +952,6 @@ copyFont:
         bne !-
         lda #$37
         sta $01
-!:      .for (var p = 0; p < ceil(logoChars.getSize() / 256); p++) {
-                lda logoCharData + p*256, x
-                sta CHARSET + $200 + p*256, x
-        }
-        inx
-        bne !-
         rts
 
 makeTables:
@@ -992,8 +1038,9 @@ drawLogo:
         sta $d027, x
         dex
         bpl !-
-        lda #0
+        lda #$80                // the last sprite is at x = 256
         sta $d010
+        lda #0
         sta $d017
         sta $d01b
         sta $d01c
@@ -1037,13 +1084,16 @@ stripeProfile: .fill 64 + REACH + 32, profile(i - 64)
 .align $100
 modeProfile:   .fill 64 + REACH + 32, (i - 64) < 22 ? SHOW11 : HIDE11
 
-spriteX:      .fill 8, 24 + 8*8 + i*24
+spriteX:      .fill 8, <(24 + 8*8 + i*24)
+tint:         .fill 16, i < 8 ? 3 : 14
+logoColors:   .import binary "../build/logo_colors.bin"
 logoMap:      .import binary "../build/logo_map.bin"
-logoCharData: .fill logoChars.getSize(), logoChars.get(i)
 .errorif * > $2000, "main code runs into the charset"
 .print "main: " + (* - start) + " bytes"
 .label wobbleSum = $3f00
 
+* = CHARSET + $200 "Logo characters"     // the font from ROM goes in front of them
+        .fill logoChars.getSize(), logoChars.get(i)
 * = SPRITES "Logo sprites"
         .import binary "../build/logo_sprites.bin"
 * = $9000 "Music"              // above both kernels, which end below $8c00
